@@ -16,6 +16,8 @@ import { sendMail, emailEnabled } from '../utils/mailer.js';
 import { sendWhatsAppText, whatsappEnabled } from '../utils/whatsapp.js';
 import { env } from '../config/env.js';
 import { resolveSessionId } from './whatsappConnection.controller.js';
+import { Booking } from '../models/Booking.js';
+import { autoSendTemplate } from '../utils/autoWhatsapp.js';
 import { orgIdentity } from '../pdf/orgIdentity.js';
 import { logActivity } from './activity.controller.js';
 import { syncBookingFromQuote } from '../utils/bookingSync.js';
@@ -179,6 +181,12 @@ export const createQuote = asyncHandler(async (req, res) => {
     await logActivity(query._id, req.user._id, 'updated stage from New Query to In Progress', 'stage');
   }
   warmQuotePdfCache(quote._id, req.organizationId);
+
+  // Send the guest the quotation as soon as it exists. This is where it belongs rather than on
+  // a status change: nothing in the app ever calls PATCH /quotes/:id/status — an agent either
+  // shares the quote (which sends its own message) or converts it — so a trigger hung off that
+  // endpoint would never fire.
+  await notifyGuestOfQuoteStatus(quote, 'sent', req.user?._id);
   return created(res, quote);
 });
 
@@ -297,8 +305,54 @@ export const updateQuoteStatus = asyncHandler(async (req, res) => {
   }
   await syncQuery(quote.query);
   warmQuotePdfCache(quote._id, req.organizationId);
+
+  // Tell the guest, at the two points in a quote's life that are about them: the quotation is
+  // ready to read, and the package they accepted is confirmed. Both templates were written and
+  // sitting in the catalogue unused.
+  if (status === 'sent' || status === 'accepted') {
+    await notifyGuestOfQuoteStatus(quote, status, req.user?._id);
+  }
   return ok(res, quote);
 });
+
+/**
+ * Message the guest when a quote reaches a state they care about.
+ *
+ * `sent` → the quotation, with a link they can open without logging in.
+ * `accepted` → the confirmation, naming the hotels and transfers they just agreed to.
+ *
+ * The quote is reloaded fully populated because the message quotes its contents: hotel names
+ * live on `packages.hotels`, and the lean document from the status update has only ids.
+ *
+ * Total by design — a WhatsApp problem must not undo an accepted quote.
+ */
+async function notifyGuestOfQuoteStatus(quote, status, userId) {
+  try {
+    const full = await loadFullQuote(quote._id);
+    if (!full) return;
+    // A quote with nothing in the selling price is still being built — the agent has entered
+    // costs but not the price the guest pays. Sending it would message them "Package value:
+    // ₹0", so it waits until the quote is priced.
+    if (status === 'sent' && !(full.pricing?.total > 0)) {
+      await logActivity(quote.query, userId,
+        'WhatsApp quotation not sent — the package price is still 0', 'note');
+      return;
+    }
+    const query = await Query.findById(quote.query).populate('destinations', 'name').lean();
+    if (!query) return;
+    const booking = await Booking.findOne({ query: quote.query }).lean();
+
+    await autoSendTemplate(status === 'accepted' ? 'package_confirmed' : 'quotation_sent', {
+      query,
+      // `full` is the mongoose document the share token is written to, so it is passed as-is
+      // rather than lean: minting the link must persist.
+      context: { quote: full, booking },
+      onLog: (text) => logActivity(quote.query, userId, text, 'note'),
+    });
+  } catch {
+    // Nothing here may disturb the status the agent just set.
+  }
+}
 
 // Load a quote fully populated for the PDF / email.
 export async function loadFullQuote(id) {

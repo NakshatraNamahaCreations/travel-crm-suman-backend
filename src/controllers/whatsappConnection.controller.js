@@ -90,6 +90,17 @@ export async function readConnection(userId) {
   return { configured: true, ...publicShape(row) };
 }
 
+/**
+ * Gateway statuses that mean the session is already running, so asking it to start again is
+ * both unnecessary and an error. `qr_ready` is the important one: that is a session showing a
+ * QR and waiting to be scanned, which is exactly the state Connect is trying to reach.
+ */
+const RUNNING_STATUSES = new Set(['initializing', 'qr_ready', 'authenticating', 'ready']);
+
+/** The gateway's way of saying "there was nothing to do", which is not a failure here. */
+const isAlreadyStarted = (err) =>
+  err?.statusCode === 400 && /already\s+started/i.test(String(err?.message || ''));
+
 /** Create and start the session so a QR becomes available; reuses an existing one. */
 export async function startConnection(orgId, userId) {
   if (!openwaConfigured()) throw ApiError.badRequest('The WhatsApp gateway is not configured on this server');
@@ -106,16 +117,34 @@ export async function startConnection(orgId, userId) {
     await row.save();
   }
 
-  // Starting an already-started session is how the gateway re-issues a QR, so this is not gated
-  // on the current status — except when it is already linked, where starting it would be a no-op
-  // that misleads the caller into waiting for a QR that will never come.
   const live = await getSession(row.sessionId);
   if (live?.status === 'ready') {
+    // Already linked. Starting it again would be a no-op that leaves the caller waiting for a
+    // QR that will never come.
     await refresh(row);
     return { configured: true, alreadyConnected: true, ...publicShape(row) };
   }
 
-  const started = await startSession(row.sessionId);
+  // A session the gateway is already running must NOT be started again: it answers
+  // 400 "Session is already started", which surfaced to the operator as a failure even though
+  // the session was sitting at qr_ready with a perfectly good code waiting to be scanned.
+  // Pressing Connect twice, or reopening the dialog, was enough to hit it.
+  if (RUNNING_STATUSES.has(live?.status)) {
+    row.set({ status: live.status, lastError: null });
+    await row.save();
+    return { configured: true, alreadyConnected: false, ...publicShape(row) };
+  }
+
+  let started;
+  try {
+    started = await startSession(row.sessionId);
+  } catch (err) {
+    // The status read above and this call are not atomic: the session can reach a running
+    // state in between, and the gateway then rejects the start. That is the state we wanted,
+    // so carry on and let the caller poll for the QR.
+    if (!isAlreadyStarted(err)) throw err;
+    started = await getSession(row.sessionId);
+  }
   row.set({ status: started?.status || 'created', lastError: null });
   await row.save();
   return { configured: true, alreadyConnected: false, ...publicShape(row) };
@@ -183,13 +212,18 @@ export const removeConnection = asyncHandler(async (req, res) => ok(res, await d
 /**
  * The gateway session that should carry this organization's messages.
  *
- * Falls back to the single session named in the environment, which is what a one-tenant
- * deployment configures and what every tenant used before per-company linking existed. Returns
- * null when neither exists, so a caller reports "not connected" rather than sending a guest's
- * message from another company's number.
+ * Only this organization's own linked number, and only while it is ready. `WhatsappConnection`
+ * is tenant-scoped, so the lookup cannot see another company's row.
+ *
+ * There used to be a fallback here to a single session id named in the environment, left over
+ * from the days before per-company linking. On a platform with several tenant companies that
+ * fallback sent one company's guests a message from another company's WhatsApp number: every
+ * organization that had not linked its own number — and any whose link had dropped out of
+ * `ready` — quietly borrowed whichever session the variable happened to name. Returning null
+ * instead makes the caller report "not connected", which is the truth.
  */
 export async function resolveSessionId() {
   const row = await WhatsappConnection.findOne().select('sessionId status').lean();
   if (row?.sessionId && row.status === 'ready') return row.sessionId;
-  return env.openwa.sessionId || null;
+  return null;
 }

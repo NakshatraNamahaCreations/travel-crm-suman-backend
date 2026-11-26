@@ -12,8 +12,8 @@ import { logActivity } from './activity.controller.js';
 import { sendWhatsAppTemplate, whatsappEnabled } from '../utils/whatsapp.js';
 import { WhatsappTemplate } from '../models/WhatsappTemplate.js';
 import { DEFAULT_WHATSAPP_TEMPLATES } from '../config/whatsappTemplates.js';
-import { buildBodyValues, guestPhone, loadOrgProfile } from '../utils/templateContext.js';
 import { resolveSessionId } from './whatsappConnection.controller.js';
+import { autoSendTemplate } from '../utils/autoWhatsapp.js';
 import { assignLead } from './leadAssignment.controller.js';
 import { env } from '../config/env.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
@@ -212,56 +212,19 @@ export const getQuery = asyncHandler(async (req, res) => {
 // reported back as a reason instead of thrown. The reason rides along in the create response
 // so the agent is told the guest was NOT messaged, rather than assuming they were.
 async function autoAcknowledgeEnquiry(query, userId) {
+  // Opt-in per deployment: turning this on starts messaging real guests the moment an agent
+  // saves an enquiry, with nobody reviewing the first thing the company ever says to them.
   if (!env.whatsapp.autoEnquiry) return { sent: false, reason: 'disabled' };
-  if (!whatsappEnabled()) return { sent: false, reason: 'not_configured' };
 
-  // A tenant's own copy wins when it exists, including the decision to switch it off — so the
-  // row is read regardless of isActive and only then judged. An organization that simply never
-  // seeded this template (every org created before it was added to the catalog) falls back to
-  // the starter copy, rather than silently never acknowledging an enquiry until someone presses
-  // "Restore defaults".
-  const stored = await WhatsappTemplate.findOne({ key: AUTO_ENQUIRY_KEY }).lean();
-  if (stored && !stored.isActive) return { sent: false, reason: 'switched_off' };
-  const template = stored || DEFAULT_WHATSAPP_TEMPLATES.find((t) => t.key === AUTO_ENQUIRY_KEY);
-  if (!template) return { sent: false, reason: 'no_template' };
-  // A template that mints a customer document link needs the agent-driven flow; the
-  // acknowledgement is not supposed to carry one, but a tenant may have edited it to.
-  if (template.needs?.kind) return { sent: false, reason: 'needs_document_link' };
-
-  const phone = guestPhone(query);
-  if (!phone) return { sent: false, reason: 'no_phone' };
-
-  // Which number the guest hears from: this organization's own linked handset. Reported rather
-  // than substituted when none is linked — messaging a guest from another company's number
-  // would be worse than not messaging them.
-  const sessionId = env.whatsapp.provider === 'openwa' ? await resolveSessionId() : undefined;
-  if (env.whatsapp.provider === 'openwa' && !sessionId) return { sent: false, reason: 'not_linked' };
-
-  const org = await loadOrgProfile();
-  const { bodyValues, unresolved } = buildBodyValues(template, { query, org });
-  // Gallabox rejects a template whose placeholders are not all supplied, and a first-contact
-  // message with holes in it is worse than none — so report rather than send a partial.
-  if (unresolved.length) return { sent: false, reason: 'unresolved', unresolved };
-
-  try {
-    const result = await sendWhatsAppTemplate({
-      phone,
-      name: [query.guest?.salutation, query.guest?.name].filter(Boolean).join(' ') || 'Guest',
-      templateName: template.name,
-      bodyValues,
-      // Carried for the OpenWA transport, which sends the finished text rather than naming an
-      // approved template. Gallabox ignores it and uses the copy approved on its side.
-      body: template.body,
-      sessionId,
-    });
-    await logActivity(query._id, userId, `sent WhatsApp template "${template.name}" automatically`, 'note');
-    return { sent: true, ...result };
-  } catch (err) {
-    // Logged on the trip too: an acknowledgement that silently never went is the failure
-    // mode an agent would otherwise discover from the guest.
-    await logActivity(query._id, userId, `automatic WhatsApp acknowledgement failed: ${err.message}`, 'note');
-    return { sent: false, reason: 'send_failed', error: err.message };
-  }
+  // Shares the path every other stage message takes (quotation sent, payment receipt, GST
+  // invoice), so the acknowledgement follows the same rules: this organization's own linked
+  // number, the tenant's own copy of the template when it has one — falling back to the
+  // starter copy for an organization that never seeded it — nothing sent with an unfilled
+  // placeholder, and every outcome written to the trip rather than thrown.
+  return autoSendTemplate(AUTO_ENQUIRY_KEY, {
+    query,
+    onLog: (text) => logActivity(query._id, userId, text, 'note'),
+  });
 }
 
 export const createQuery = asyncHandler(async (req, res) => {

@@ -11,6 +11,8 @@ import { autoGenerateServiceBookings } from './serviceBooking.controller.js';
 import { createNotification } from './notification.controller.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
 import { tripBasicsFrom } from '../utils/bookingSync.js';
+import { autoSendTemplate } from '../utils/autoWhatsapp.js';
+import { loadFullQuote } from './quote.controller.js';
 
 const POPULATE = [
   { path: 'destinations', select: 'name' },
@@ -96,6 +98,22 @@ export const createFromQuote = asyncHandler(async (req, res) => {
   // header, hotel lines and vouchers agree with what was actually sold.
   await Query.findByIdAndUpdate(query._id, { status: 'converted', bookedAmount: booking.totalAmount, ...tripBasicsFrom(quote) });
   await logActivity(query._id, req.user?._id, `converted to booking from quote #${quote.quoteNumber}`, 'booking');
+
+  // Tell the guest their package is confirmed, naming the hotels and transfers they just
+  // bought. This is the moment a booking exists — the quote's own status change is a
+  // consequence of it, not an action anyone performs.
+  try {
+    const trip = await Query.findById(query._id).populate('destinations', 'name').lean();
+    const full = await loadFullQuote(quote._id);
+    if (trip && full) {
+      await autoSendTemplate('package_confirmed', {
+        query: trip,
+        // The mongoose document, not a lean copy: minting the share link writes to it.
+        context: { quote: full, booking },
+        onLog: (text) => logActivity(query._id, req.user?._id, text, 'note'),
+      });
+    }
+  } catch { /* a conversion that happened stays happened */ }
 
   // Notify the trip owner that a booking was created.
   if (query.owner && String(query.owner) !== String(req.user._id)) {

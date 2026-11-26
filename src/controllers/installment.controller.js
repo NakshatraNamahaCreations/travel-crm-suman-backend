@@ -15,6 +15,9 @@ import { DEFAULT_WHATSAPP_TEMPLATES } from '../config/whatsappTemplates.js';
 import { env } from '../config/env.js';
 import { resolveSessionId } from './whatsappConnection.controller.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
+import { Query } from '../models/Query.js';
+import { autoSendTemplate } from '../utils/autoWhatsapp.js';
+import { logActivity } from './activity.controller.js';
 
 function todayStart() {
   const d = new Date();
@@ -40,6 +43,39 @@ async function syncBookingPaid(bookingId) {
     { $group: { _id: null, total: { $sum: '$amount' } } },
   ]);
   await Booking.findByIdAndUpdate(bookingId, { paidAmount: rows[0]?.total || 0 });
+}
+
+/**
+ * Tell the guest their payment landed.
+ *
+ * Sends the receipt, and — when that payment clears the booking — the "fully paid" message
+ * instead, which is the one that carries the booking number. Both were in the catalogue and
+ * neither had ever been sent unless an agent opened the trip and pressed Send.
+ *
+ * Deliberately total: the payment has already been recorded and must stand whatever WhatsApp
+ * does, so nothing in here is allowed to throw.
+ */
+async function notifyGuestOfPayment(inst, userId) {
+  try {
+    if (!inst.query) return;
+    const query = await Query.findById(inst.query).populate('destinations', 'name').lean();
+    if (!query) return;
+    const booking = inst.booking ? await Booking.findById(inst.booking).lean() : null;
+
+    // Settled to the rupee, not merely "close enough": a booking a hundred rupees short is
+    // still owed money, and telling the guest otherwise costs real collections.
+    const cleared = booking && (booking.totalAmount || 0) > 0
+      && (booking.paidAmount || 0) >= (booking.totalAmount || 0);
+
+    await autoSendTemplate(cleared ? 'balance_cleared' : 'payment_receipt', {
+      query,
+      context: { installment: inst, booking },
+      onLog: (text) => logActivity(inst.query, userId, text, 'note'),
+    });
+  } catch {
+    // An unreachable gateway, a missing trip, a template nobody seeded — none of it may
+    // disturb the payment that was just logged.
+  }
 }
 
 // Build the mongo filter for a given left-tab.
@@ -230,6 +266,11 @@ export const logPayment = asyncHandler(async (req, res) => {
   await inst.save();
 
   if (inst.direction === 'incoming') await syncBookingPaid(inst.booking);
+
+  // Tell the guest their money arrived, and — once nothing is left to pay — that the booking
+  // is settled. Only for money coming in: an outgoing supplier payment is nothing to do with
+  // them. Never allowed to fail the payment that was just recorded.
+  if (inst.direction === 'incoming') await notifyGuestOfPayment(inst, req.user?._id);
 
   // Notify booking owner about received payment.
   if (inst.direction === 'incoming') {

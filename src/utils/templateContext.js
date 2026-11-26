@@ -23,6 +23,29 @@ const dt = (d) => {
 const guestName = (q) =>
   [q?.guest?.salutation, q?.guest?.name].filter(Boolean).join(' ') || 'Guest';
 
+/** Indian digit grouping, as every amount in these messages is written. */
+const inr = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+
+const pkgOf = (quote) => quote?.packages?.[quote?.selectedPackageIndex || 0] || quote?.packages?.[0];
+
+const packageValue = (quote) => quote?.pricing?.total || pkgOf(quote)?.sellingPrice || 0;
+
+const hotelSummary = (quote) => {
+  const names = [...new Set((pkgOf(quote)?.hotels || [])
+    .filter((h) => !h.isAlternative)
+    .map((h) => h.hotelName)
+    .filter(Boolean))];
+  return names.join(', ') || 'As per itinerary';
+};
+
+const transferSummary = (quote) => {
+  const names = [...new Set((pkgOf(quote)?.activities || [])
+    .filter((a) => /ferry|cruise|speed ?boat|seaplane|dhoni|transfer/i.test(`${a.name} ${a.ticketType}`))
+    .map((a) => String(a.ticketType || a.name).split(':')[0].trim())
+    .filter(Boolean))];
+  return names.join(', ') || 'As per itinerary';
+};
+
 const travellers = (q) => {
   const a = q?.pax?.adults || 0;
   const c = q?.pax?.children?.length || 0;
@@ -75,9 +98,44 @@ const RESOLVERS = {
   },
   duration: ({ query }) => duration(query),
   company_name: ({ org }) => org?.officialName || org?.brandName || '',
-  company_short: ({ org }) => org?.brandName || org?.officialName || '',
+  company_short: ({ org }) => org?.brandPrefixCode || org?.brandName || org?.officialName || '',
   company_phone: ({ org }) => org?.supportPhones?.[0] || org?.phone || '',
   company_website: ({ org }) => org?.website || '',
+
+  // --- quote / booking / money -------------------------------------------------
+  // Mirrors client/src/lib/templateSources.js so the same template reads the same whether an
+  // agent sent it from the trip screen or a flow sent it by itself.
+  package_name: ({ quote }) => pkgOf(quote)?.name || 'Holiday Package',
+  package_value: ({ quote }) => inr(packageValue(quote)),
+  hotel_summary: ({ quote }) => hotelSummary(quote),
+  transfer_summary: ({ quote }) => transferSummary(quote),
+
+  booking_no: ({ booking }) => String(booking?.bookingNumber || ''),
+  booking_total: ({ booking, quote }) => inr(booking?.totalAmount ?? packageValue(quote)),
+
+  amount_due: ({ installment, quote }) => inr(installment?.amount ?? packageValue(quote)),
+  amount_paid: ({ installment }) => inr(installment?.paidAmount ?? installment?.amount),
+  balance_due: ({ installment, booking }) => {
+    if (installment) return inr((installment.amount || 0) - (installment.paidAmount || 0) || installment.amount);
+    return inr(Math.max(0, (booking?.totalAmount || 0) - (booking?.paidAmount || 0)));
+  },
+  payment_date: ({ installment }) => dt(installment?.paidOn),
+  due_date: ({ installment }) => dt(installment?.dueDate),
+  receipt_number: ({ installment }) => String(installment?.installmentNumber || ''),
+  invoice_number: ({ invoice }) => String(invoice?.invoiceNumber || ''),
+  invoice_date: ({ invoice }) => dt(invoice?.invoiceDate),
+  invoice_amount: ({ invoice }) => inr(invoice?.amount),
+
+  // --- customer-facing links ---------------------------------------------------
+  // Minted by the caller (see mintLinks in autoWhatsapp.js) rather than resolved here, because
+  // creating one writes a share token to the document.
+  quotation_link: ({ links }) => links?.quotation_link || links?.quotation || '',
+  booking_link: ({ links }) => links?.booking_link || links?.booking || '',
+  receipt_link: ({ links }) => links?.receipt_link || links?.receipt || '',
+  invoice_link: ({ links }) => links?.invoice_link || links?.invoice || '',
+  document_link: ({ links }) => links?.document_link || links?.documents || '',
+  payment_link: ({ links }) => links?.payment_link || links?.payment || '',
+  review_link: ({ links, org }) => links?.review_link || links?.review || org?.website || '',
 };
 
 /** The sources this module can fill — anything outside it belongs to the agent-driven send. */
@@ -89,8 +147,8 @@ export const serverResolvableSources = () => Object.keys(RESOLVERS);
  * Returns the values alongside the names it could not resolve, so a caller can refuse to
  * send a half-filled first-contact message rather than deliver one with blanks in it.
  */
-export function buildBodyValues(template, { query, org }) {
-  const ctx = { query, org };
+export function buildBodyValues(template, { query, org, quote, booking, installment, invoice, links } = {}) {
+  const ctx = { query, org, quote, booking, installment, invoice, links };
   const bodyValues = {};
   const unresolved = [];
   for (const variable of template?.variables || []) {

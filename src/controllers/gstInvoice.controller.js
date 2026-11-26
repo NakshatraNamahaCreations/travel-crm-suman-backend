@@ -5,6 +5,9 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created } from '../utils/apiResponse.js';
 import { gstInvoiceHtml } from '../pdf/gstInvoiceHtml.js';
 import { htmlToPdf } from '../pdf/renderPdf.js';
+import { Query } from '../models/Query.js';
+import { autoSendTemplate } from '../utils/autoWhatsapp.js';
+import { logActivity } from './activity.controller.js';
 
 const POPULATE = [
   { path: 'createdBy', select: 'name' },
@@ -25,6 +28,21 @@ export const listGstInvoices = asyncHandler(async (req, res) => {
 export const createGstInvoice = asyncHandler(async (req, res) => {
   const doc = await GstInvoice.create({ ...req.body, createdBy: req.user._id });
   const item = await GstInvoice.findById(doc._id).populate(POPULATE);
+  // Send the guest their tax invoice with a link they can open. Total by design: an invoice
+  // that was raised stays raised whatever WhatsApp does.
+  try {
+    if (doc.query) {
+      const query = await Query.findById(doc.query).populate('destinations', 'name').lean();
+      if (query) {
+        await autoSendTemplate('gst_invoice', {
+          query,
+          // The mongoose document, not a lean copy: minting the share link writes to it.
+          context: { invoice: doc },
+          onLog: (text) => logActivity(doc.query, req.user?._id, text, 'note'),
+        });
+      }
+    }
+  } catch { /* never fails the invoice */ }
   return created(res, item);
 });
 

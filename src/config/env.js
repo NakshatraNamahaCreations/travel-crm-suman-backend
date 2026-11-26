@@ -60,10 +60,13 @@ export const env = {
   },
   // Self-hosted OpenWA gateway (https://github.com/rmyndharis/OpenWA). Used only when
   // WHATSAPP_PROVIDER=openwa. The session must already be linked to a phone and 'ready'.
+  // There is deliberately no OPENWA_SESSION_ID here. Each organization links its own number
+  // in the owner panel and its session id is stored against that organization; a single id in
+  // the environment cannot belong to more than one of them, and reading one sent a company's
+  // guests a message from a different company's WhatsApp number.
   openwa: {
     baseUrl: (process.env.OPENWA_BASE_URL || '').replace(/\/+$/, ''),
     apiKey: process.env.OPENWA_API_KEY || '',
-    sessionId: process.env.OPENWA_SESSION_ID || '',
   },
   // Platform owner bootstrap (npm run bootstrap:owner / migration script).
   owner: {
