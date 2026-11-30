@@ -86,8 +86,10 @@ function orgInfo(org) {
     phones: uniq(org?.supportPhones || []),
     email: (org?.emails || [])[0] || addr.email || '',
     emails: uniq(org?.emails || []),
-    address: String(addr.address || '').split('\n').filter(Boolean).join(', '),
-    addressLines: String(addr.address || '').split('\n').filter(Boolean),
+    // Address rows are typed one per line and people end their own rows with commas. Joining
+    // those with another comma printed "Creations,, 1st floor," in the footer of every page.
+    address: String(addr.address || '').split('\n').map((l) => l.replace(/[,\s]+$/, '').trim()).filter(Boolean).join(', '),
+    addressLines: String(addr.address || '').split('\n').map((l) => l.replace(/[,\s]+$/, '').trim()).filter(Boolean),
     tagline: q.tagline || '',
     // Off beats text: a tenant who switched the watermark off but left old text behind must
     // not keep seeing it.

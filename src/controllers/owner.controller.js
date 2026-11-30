@@ -9,6 +9,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created } from '../utils/apiResponse.js';
 import { seedMasterData } from '../seed/masterData.js';
+import { sendWelcomeEmail } from '../utils/welcomeEmail.js';
 import { collectOrgStats, statsFor } from './ownerOverview.controller.js';
 import { SUBSCRIPTION_MODULES, normalizeModules, orgModules, planModules } from '../config/modules.js';
 import { runWithTenant } from '../tenant/context.js';
@@ -95,6 +96,20 @@ export const createOrganization = asyncHandler(async (req, res) => {
     });
     await OrgProfile.getFor(org._id); // profile from the config template
     await seedMasterData(org._id); // starter dropdowns / sources / tags
+
+    // The password was chosen by the owner, not by this admin, so the email is the only way
+    // they learn it. Never fatal: a company that exists must not be rolled back because a
+    // mail server was down.
+    const mail = await sendWelcomeEmail({
+      org,
+      admin,
+      planName: subscription.planName,
+      password: adminPassword,
+    });
+    if (!mail.sent && mail.reason !== 'not_configured') {
+      // eslint-disable-next-line no-console
+      console.warn(`[owner] welcome email to ${admin.email} not sent: ${mail.reason}`);
+    }
     return created(res, { organization: orgSummary(org, { users: 1 }), admin: admin.toJSON() });
   } catch (err) {
     // Roll back the half-created company so the name is reusable.

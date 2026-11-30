@@ -39,7 +39,13 @@ app.use(
   })
 );
 // 8mb: org-profile brand images travel as base64 data URIs in JSON.
-app.use(express.json({ limit: '8mb' }));
+// The raw bytes are kept alongside the parsed body because Razorpay signs its webhook over
+// exactly what it sent: re-serialising the parsed JSON can reorder keys and change the digest,
+// so a webhook verified against the re-serialised form would be rejected at random.
+app.use(express.json({
+  limit: '8mb',
+  verify: (req, res, buf) => { req.rawBody = buf; },
+}));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 if (!env.isProd) app.use(morgan('dev'));

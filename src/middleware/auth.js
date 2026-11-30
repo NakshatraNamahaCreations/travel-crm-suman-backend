@@ -50,7 +50,9 @@ export const protect = asyncHandler(async (req, res, next) => {
   if (!user || !user.isActive) throw ApiError.unauthorized('Account not found or disabled');
 
   if (user.role !== 'owner') {
-    const org = await Organization.findById(user.organization).select('isActive subscription');
+    // rolePermissions rides along: the 'can' guard below resolves every permission against
+    // this company's own role policy, so it must be on the request already.
+    const org = await Organization.findById(user.organization).select('isActive subscription rolePermissions');
     assertOrgAccess(org);
     req.organization = org;
     req.organizationId = user.organization;
@@ -77,7 +79,7 @@ export const can =
   (key) =>
   (req, res, next) => {
     if (!req.user) return next(ApiError.unauthorized());
-    if (!userCan(req.user, key)) {
+    if (!userCan(req.user, key, req.organization?.rolePermissions)) {
       return next(ApiError.forbidden(`You don't have permission to perform this action (${key})`));
     }
     next();

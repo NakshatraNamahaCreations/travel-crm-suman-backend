@@ -49,7 +49,10 @@ export function orgIdentity(org, snap = null) {
     email: first(s.email, emails[0], contact.email, billing.email),
     addressLines: addressText ? addressText.split('\n').map(clean).filter(Boolean) : [],
     addressLine: addressText ? addressText.split('\n').map(clean).filter(Boolean).join(', ') : '',
-    gstin: first(s.gstin, billing.gstin),
+    // The billing address wins when it carries its own registration: an agency registered in
+    // several states has one GSTIN per address, and the invoice must print the one belonging
+    // to the address it is issued from. The profile's own GSTIN is the single-state case.
+    gstin: first(s.gstin, billing.gstin, org?.gstin),
     pan: first(s.pan),
     logo: first(org?.images?.logo),
     tagline: first(org?.quotation?.tagline),

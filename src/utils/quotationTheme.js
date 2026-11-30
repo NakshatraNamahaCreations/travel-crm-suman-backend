@@ -133,34 +133,87 @@ const keywordsOf = (banner) =>
  * Group Tour" put a Kashmir cover on a trip whose destination and every hotel say Andaman —
  * the stalest field in the quote would outvote the freshest ones.
  *
- * @param {object}   org
- * @param {object}   trip
- * @param {string[]} trip.destinationIds  Destination ids on the query/quote
- * @param {string[]} trip.names           destination names, then cities, then package name
+ * @param {object} org
+ * @param {object} trip  from tripOf(): destination ids, then names in order of freshness
  * @returns {{image: string|null, source: string}}  `source` explains the choice, for debugging
  */
-export function pickBanner(org, { destinationIds = [], names = [] } = {}) {
-  const banners = (org?.quotation?.banners || [])
-    .filter((b) => b && b.image)
+/**
+ * The per-destination rule that applies to one trip, or null.
+ *
+ * Lifted out of pickBanner because two things are now chosen per destination — the cover
+ * image and the layout — and a second copy of this walk would eventually disagree with the
+ * first. A quotation laid out as Kerala but covered with the Andaman photograph is a harder
+ * bug to see than either half alone.
+ *
+ * @param {object}   org
+ * @param {object}   trip
+ * @param {Function} [accept]  extra test a rule must pass (a cover needs an image; a layout
+ *                             does not), so a row that only sets one of the two is skipped
+ *                             for the other rather than blocking it.
+ */
+function matchRule(org, { destinationIds = [], names = [] } = {}, accept = () => true) {
+  const rules = (org?.quotation?.banners || [])
+    .filter((b) => b && accept(b))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  if (!rules.length) return null;
 
-  if (banners.length) {
-    const wantedIds = destinationIds.map((d) => String(d?._id || d)).filter(Boolean);
-    const byId = banners.find((b) => b.destination && wantedIds.includes(String(b.destination)));
-    if (byId) return { image: byId.image, source: 'destination:' + byId.label };
+  const wantedIds = destinationIds.map((d) => String(d?._id || d)).filter(Boolean);
+  const byId = rules.find((b) => b.destination && wantedIds.includes(String(b.destination)));
+  if (byId) return { rule: byId, source: 'destination:' + byId.label };
 
-    for (const raw of names) {
-      const name = String(raw || '').toLowerCase().trim();
-      if (!name) continue;
-      // Banner order still breaks ties between two banners matching the SAME name.
-      const hit = banners.find((b) => keywordsOf(b).some((k) => name.includes(k)));
-      if (hit) return { image: hit.image, source: 'keyword:' + hit.label };
-    }
+  for (const raw of names) {
+    const name = String(raw || '').toLowerCase().trim();
+    if (!name) continue;
+    // Rule order still breaks ties between two rules matching the SAME name.
+    const hit = rules.find((b) => keywordsOf(b).some((k) => name.includes(k)));
+    if (hit) return { rule: hit, source: 'keyword:' + hit.label };
   }
+  return null;
+}
+
+/**
+ * The trip facts the rules are matched against, in the order they are trusted.
+ *
+ * One function rather than the same four lines in every renderer and in the dispatcher: the
+ * dispatcher picks the layout from this and the renderer picks the cover from it, and if the
+ * two built it differently they could land on different destinations for the same quote.
+ */
+export function tripOf(quote) {
+  const q = quote || {};
+  const pkg = (q.packages || [])[q.selectedPackageIndex || 0] || {};
+  return {
+    destinationIds: (q.query?.destinations || []).map((d) => d?._id || d),
+    names: [
+      ...(q.query?.destinations || []).map((d) => d?.name || d),
+      ...(q.packages || []).flatMap((p) => (p.hotels || []).map((h) => h.city)),
+      pkg.name,
+    ].filter(Boolean),
+  };
+}
+
+export function pickBanner(org, trip) {
+  const hit = matchRule(org, trip, (b) => b.image);
+  if (hit) return { image: hit.rule.image, source: hit.source };
 
   const fallback = org?.quotation?.defaultBanner;
   if (fallback) return { image: fallback, source: 'default' };
   return { image: null, source: 'config' };
+}
+
+/**
+ * Which layout this trip's destination asks for.
+ *
+ * A rule that names no layout is not an answer — it is a rule about the cover only — so the
+ * search passes over it and the organization's own default decides. That way adding a cover
+ * photograph for a destination never silently changes the shape of its document.
+ *
+ * @returns {{key: string|null, source: string}}
+ */
+export function pickTemplate(org, trip) {
+  const hit = matchRule(org, trip, (b) => b.template);
+  if (hit) return { key: hit.rule.template, source: hit.source };
+  const fallback = org?.quotation?.template;
+  return { key: fallback || null, source: fallback ? 'organization' : 'default' };
 }
 
 /** Everything the renderer needs, in one object. */

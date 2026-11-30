@@ -1,4 +1,9 @@
 import mongoose from 'mongoose';
+// The list of layouts lives with the renderers that implement them. Repeating their keys
+// here as a literal enum meant adding a layout and then finding it rejected on save by a
+// second list nobody remembered. Nothing in the pdf/ chain imports a model, so this does
+// not close a loop.
+import { QUOTATION_TEMPLATES } from '../pdf/renderQuotation.js';
 
 // Per-organization profile: who this tenant is, as printed on everything they send.
 // One document per tenant, created empty on first read. Documents that render seller / bank
@@ -41,6 +46,10 @@ const quoteBannerSchema = new mongoose.Schema(
     destination: { type: mongoose.Schema.Types.ObjectId, ref: 'Destination' },
     match: { type: String, trim: true }, // pipe-separated keywords, case-insensitive
     image: { type: String }, // CDN url (or data URI when Cloudinary is not configured)
+    // The layout this destination's quotations use. Blank means "whatever the organization's
+    // default is" — adding a cover photograph for a destination must not quietly change the
+    // shape of its document as well.
+    template: { type: String, enum: [...QUOTATION_TEMPLATES.map((t) => t.key), '', null] },
     order: { type: Number, default: 0 },
   },
   { _id: true }
@@ -72,6 +81,11 @@ const orgProfileSchema = new mongoose.Schema(
     supportPhones: [{ type: String, trim: true }],
     emails: [{ type: String, trim: true }],
     website: { type: String, trim: true },
+    // The agency's own GST registration. Required once a tenant edits its profile (the API
+    // enforces the format and check digit); older rows created before this field existed may
+    // still be empty, which is why the schema itself does not mark it required — that would
+    // block every unrelated save, images included, until someone filled it in.
+    gstin: { type: String, trim: true, uppercase: true },
     brandPrefixCode: { type: String, trim: true },
     colorTheme: { type: String, trim: true, default: '#1e56d6' },
     autoLockDays: { type: Number, default: 0 }, // 0 = not active
@@ -97,13 +111,49 @@ const orgProfileSchema = new mongoose.Schema(
       // is the letterhead-and-sections layout. Kept as a choice rather than a replacement
       // because an organization already sending the classic one must not have its documents
       // change shape underneath it.
-      template: { type: String, enum: ['classic', 'modern'], default: 'classic' },
+      template: { type: String, enum: QUOTATION_TEMPLATES.map((t) => t.key), default: 'classic' },
       // Printed under the destination name on the cover: "Where Every Moment Feels Like Magic".
       tagline: { type: String, trim: true },
-      // Closing page selling points.
+      // Closing page selling points. Rendered as bullets by the modern layout.
       whyUs: {
         type: [new mongoose.Schema(
           { title: { type: String, trim: true }, text: { type: String, trim: true } },
+          { _id: true }
+        )],
+        default: undefined,
+      },
+      // The classic layout's "WHY US" page. Its three pieces used to come from the static
+      // company config — one agency's headline, its seven review posters and its Google and
+      // Tripadvisor links, printed on every tenant's quotation. When that fallback was removed
+      // nothing took its place, so the page rendered "No review images configured" for
+      // everyone. These are the tenant's own, and the page is skipped when they are empty:
+      // an agency with no reviews yet should not be made to show a blank page about them.
+      whyUsHeadline: { type: String, trim: true },
+      // Guest review posters. The first four fill the 2x2 grid on the WHY US page; the rest
+      // sit in a row on the page after it. CDN urls, or inline data URIs when Cloudinary is off.
+      reviewImages: { type: [String], default: undefined },
+      // "Read More Reviews" — where a guest can go and read them in full.
+      reviewLinks: {
+        type: [new mongoose.Schema(
+          { label: { type: String, trim: true }, url: { type: String, trim: true } },
+          { _id: true }
+        )],
+        default: undefined,
+      },
+      // The "Trusted & Recognised" band on the cover: memberships, review scores, awards.
+      // These used to be four emblems hardcoded into the template — one agency's TAAI and
+      // ADTOI memberships and its 5.0 ratings, printed on every tenant's quotation whether
+      // or not they held them. A claimed accreditation nobody holds is worse than a plain
+      // cover, so there is no default: the band is omitted until a tenant adds its own.
+      accreditations: {
+        type: [new mongoose.Schema(
+          {
+            label: { type: String, trim: true }, // 'TAAI' — the mark, shown when no logo
+            sublabel: { type: String, trim: true }, // 'Travel Agents Association of India'
+            rating: { type: String, trim: true }, // '5.0' for a reviews badge; blank otherwise
+            image: { type: String }, // CDN url (or inline data URI when Cloudinary is off)
+            order: { type: Number, default: 0 },
+          },
           { _id: true }
         )],
         default: undefined,

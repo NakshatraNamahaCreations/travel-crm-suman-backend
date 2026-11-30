@@ -134,6 +134,22 @@ querySchema.pre('save', async function assignNumber(next) {
   if (this.isNew && !this.queryNumber) {
     this.queryNumber = await Counter.nextFor(this.organization, 'query', 1);
   }
+  // The agency's own reference ("ER001"), issued only when the agent left the box empty — one
+  // they typed themselves is theirs to keep. Imported late so this model and referenceId.js
+  // (which reads Query back to check the number is free) do not import each other at load.
+  if (this.isNew && this.organization) {
+    const typed = String(this.referenceId || '').trim();
+    const ref = await import('../utils/referenceId.js');
+    // A reference that could not be issued must not stop a trip being created — the agent can
+    // still type one, and the next trip picks the sequence up again.
+    try {
+      if (!typed) this.referenceId = await ref.nextReferenceId(this.organization);
+      // The form shows the next reference before saving and sends it back, so the sequence has
+      // to be moved past it here — otherwise the counter still reads zero and the next agent
+      // is offered the same number.
+      else await ref.reserveReferenceId(this.organization, typed);
+    } catch { /* leave the reference as it arrived */ }
+  }
   next();
 });
 

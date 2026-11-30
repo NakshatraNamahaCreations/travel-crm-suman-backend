@@ -9,7 +9,7 @@ import { renderQuotation } from '../pdf/renderQuotation.js';
 import { voucherHtml } from '../pdf/voucherHtml.js';
 import { htmlToPdf } from '../pdf/renderPdf.js';
 import { runWithTenant } from '../tenant/context.js';
-import { ensureShareToken } from '../utils/shareToken.js';
+import { ensureShareToken, shareUrlFor } from '../utils/shareToken.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok } from '../utils/apiResponse.js';
@@ -78,9 +78,9 @@ export const publicDocument = asyncHandler(async (req, res) => {
 
 /* --------------------------- staff-side (authed) --------------------------- */
 
-const publicBase = () => (env.publicBaseUrl || '').replace(/\/+$/, '');
-
-export const shareUrlFor = (kind, token) => `${publicBase()}/api/public/${kind}/${token}`;
+// shareUrlFor now lives in utils/shareToken.js — the senders that build these links are
+// modules this file imports from, so defining it here made the import graph circular.
+export { shareUrlFor };
 
 // POST /api/share-links  { kind: 'quote'|'receipt'|'invoice', id }
 // Mints (or returns) the customer-facing link for one document.

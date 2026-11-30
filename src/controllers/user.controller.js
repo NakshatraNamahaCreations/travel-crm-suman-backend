@@ -1,10 +1,12 @@
 import { User } from '../models/User.js';
+import { Organization } from '../models/Organization.js';
 import { Query } from '../models/Query.js';
 import { Booking } from '../models/Booking.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created, paginate } from '../utils/apiResponse.js';
 import { ALL_PERMISSIONS, encodePermissionKey } from '../config/permissions.js';
+import { sendInviteEmail } from '../utils/inviteEmail.js';
 
 // Keep only known permission keys with explicit boolean values.
 function sanitizeOverrides(input) {
@@ -58,7 +60,26 @@ export const createUser = asyncHandler(async (req, res) => {
     ...body,
     permissionOverrides: sanitizeOverrides(body.permissionOverrides),
   });
-  return created(res, user);
+
+  // Tell them they have an account. The admin typed this password into a form, so this email
+  // is the only way the person learns it — without it, the password gets read out over
+  // WhatsApp instead. Never fatal: a user that exists must not look like a failure, or the
+  // admin adds them a second time and hits "Email already registered".
+  const org = await Organization.findById(req.organizationId).select('name').lean();
+  const invite = await sendInviteEmail({
+    org,
+    user,
+    // body.password, not user.password — the document's copy is the bcrypt hash by now.
+    password: body.password,
+    invitedBy: req.user,
+  });
+  if (!invite.sent && invite.reason !== 'not_configured') {
+    // eslint-disable-next-line no-console
+    console.warn(`[users] invite email to ${user.email} not sent: ${invite.reason}`);
+  }
+
+  // So the UI can say "added, but we could not email them" instead of implying it was sent.
+  return created(res, { ...user.toJSON(), inviteEmail: invite });
 });
 
 // PUT /api/users/:id  — password only updated if provided

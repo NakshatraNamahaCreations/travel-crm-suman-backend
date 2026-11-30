@@ -28,6 +28,12 @@ const organizationSchema = new mongoose.Schema(
       // including empty. See config/modules.js.
       modules: { type: [{ type: String, enum: MODULE_KEYS }], default: undefined },
     },
+    // What each staff role may do here, before per-user overrides. Keyed by role name
+    // ('sales', 'operations', 'accounts') with a list of permission keys. Unset for a role
+    // means the built-in list in config/permissions.js, so an agency that never opens the
+    // screen behaves exactly as before. Admin and manager are deliberately absent: they are
+    // always everything, which is what stops a policy locking the company out of Settings.
+    rolePermissions: { type: Map, of: [String], default: undefined },
   },
   { timestamps: true }
 );

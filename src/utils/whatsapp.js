@@ -114,6 +114,53 @@ export async function sendWhatsAppText({ phone, name, text, sessionId }) {
   return { to, ...result };
 }
 
+/**
+ * Send a file — in practice the quotation PDF.
+ *
+ * The two gateways disagree on how a file reaches them, and the difference is not cosmetic:
+ *   OpenWA   drives a real WhatsApp account, so the bytes can be handed over directly.
+ *   Gallabox is Meta's Business API, which only ever fetches a URL itself. A base64 PDF
+ *            cannot be sent that way, which is why `link` is required there and the caller
+ *            has to mint a public share link first.
+ *
+ * `caption` is what WhatsApp shows under the document. It is capped at 1024 characters by
+ * both gateways, so a long package message is sent as its own text first and only a short
+ * line rides with the file — otherwise the gateway rejects the whole send and the guest gets
+ * nothing at all.
+ */
+export async function sendWhatsAppDocument({
+  phone, name, base64, link, filename = 'document.pdf', mimetype = 'application/pdf',
+  caption, sessionId,
+}) {
+  const to = normalizePhone(phone);
+  if (!to) throw ApiError.badRequest('A valid WhatsApp phone number is required');
+
+  if (env.whatsapp.provider === 'openwa') {
+    if (!base64 && !link) throw ApiError.badRequest('Nothing to send: no file and no link');
+    const payload = { chatId: `${to}@c.us`, filename, caption: caption || undefined };
+    // base64 wins when present — the gateway then never has to reach back to this server,
+    // which matters when it runs somewhere that cannot see it.
+    if (base64) Object.assign(payload, { base64, mimetype });
+    else payload.url = link;
+    const result = await postOpenWA('/messages/send-document', payload, sessionId);
+    return { to, ...result };
+  }
+
+  if (!link) {
+    throw ApiError.badRequest('Gallabox can only send a file by public link — no share link was created');
+  }
+  const result = await postGallabox({
+    channelId: env.gallabox.channelId,
+    channelType: 'whatsapp',
+    recipient: { name: name || 'Guest', phone: to },
+    whatsapp: { type: 'document', document: { link, filename, caption: caption || undefined } },
+  });
+  return { to, ...result };
+}
+
+/** What WhatsApp allows under a document before the gateway refuses the send. */
+export const CAPTION_LIMIT = 1024;
+
 // Sends a pre-approved WhatsApp template (required for first-contact / any
 // message outside the 24-hour session window). `templateName` must match a
 // template already created + approved in the Gallabox dashboard; bodyValues

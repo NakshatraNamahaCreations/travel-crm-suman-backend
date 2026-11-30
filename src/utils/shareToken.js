@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { env } from '../config/env.js';
 
 // Unguessable token used in customer-facing document links (quotation,
 // receipt, GST invoice). 128 bits of entropy — the link itself is the
@@ -21,3 +22,11 @@ export async function ensureShareToken(doc) {
 export const shareTokenField = {
   shareToken: { type: String, index: true },
 };
+
+// The customer-facing URL for a shared document.
+//
+// It lives here rather than next to the public route handler because the senders that need
+// it — the quote controller's WhatsApp share, for one — are the very modules that handler
+// imports from. Building the string there made the import graph a loop.
+export const shareUrlFor = (kind, token) =>
+  `${(env.publicBaseUrl || '').replace(/\/+$/, '')}/api/public/${kind}/${token}`;

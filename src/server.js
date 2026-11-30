@@ -15,6 +15,11 @@ async function start() {
   app.listen(env.port, () => {
     // eslint-disable-next-line no-console
     console.log(`[server] API listening on http://localhost:${env.port} (${env.nodeEnv})`);
+    // Loud on purpose. While this is on, anyone who can reach /signup can create a paid
+    // company without paying — fine for a demo, giving the product away in front of customers.
+    if (env.signup?.demoMode) {
+      console.warn('[signup] DEMO MODE IS ON — companies are created without any payment. Unset SIGNUP_DEMO_MODE before going live.');
+    }
   });
 }
 

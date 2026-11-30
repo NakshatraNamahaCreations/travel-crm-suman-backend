@@ -23,4 +23,8 @@ export class ApiError extends Error {
   static conflict(msg = 'Conflict') {
     return new ApiError(409, msg);
   }
+  /** An upstream service this request depends on failed — not the caller's fault. */
+  static badGateway(msg = 'Upstream service failed') {
+    return new ApiError(502, msg);
+  }
 }

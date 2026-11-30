@@ -43,11 +43,13 @@ function buildFilter(query, user) {
     filter.status = query.status;
   }
 
-  // Search by query number, guest name, or phone number.
+  // Search by query number, the agency's own reference, guest name, or phone number. The
+  // reference is what staff read out on the phone ("your booking NA001"), so a guest quoting
+  // it back has to find the trip.
   if (query.search) {
     const term = query.search.trim();
     const rx = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    const or = [{ 'guest.name': rx }, { 'guest.phones.number': rx }];
+    const or = [{ 'guest.name': rx }, { 'guest.phones.number': rx }, { referenceId: rx }];
     const asNum = Number(term);
     if (!Number.isNaN(asNum)) or.push({ queryNumber: asNum });
     filter.$or = or;
@@ -490,4 +492,14 @@ export const sendQueryWhatsAppTemplate = asyncHandler(async (req, res) => {
   });
   await logActivity(query._id, req.user._id, `sent WhatsApp template "${templateName}"`, 'note');
   return ok(res, { sent: true, ...result });
+});
+
+// GET /api/queries/next-reference — what the agency's next trip reference will be.
+//
+// The New Query form fills its Reference ID box with this so the agent sees "NA001" rather than
+// an empty field. It only looks: a form that is opened and abandoned must not leave a gap in
+// the series, so the number is taken on save, not here.
+export const nextReference = asyncHandler(async (req, res) => {
+  const { peekReferenceId } = await import('../utils/referenceId.js');
+  return ok(res, { referenceId: await peekReferenceId(req.organizationId) });
 });

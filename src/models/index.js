@@ -45,3 +45,4 @@ export { AssignmentRule } from './AssignmentRule.js';
 export { AssignmentLog } from './AssignmentLog.js';
 export { TrackingLink } from './TrackingLink.js';
 export { AdSpend } from './AdSpend.js';
+export { PendingSignup } from './PendingSignup.js';

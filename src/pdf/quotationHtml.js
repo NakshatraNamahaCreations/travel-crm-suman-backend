@@ -94,36 +94,49 @@ const placeCode = (name) => {
 // Page letterhead — brand block uses the org profile's uploaded logo when
 // available (the wordmark image carries the name, so the text is dropped),
 // falling back to the palm icon + name from the static config.
-const letterhead = (brandHtml, id) => `
-  <div class="lh">
-    <div class="brand">${brandHtml}</div>
-    <div class="lh-col">
-      <div class="lh-head"><span class="lh-ic">${quotationCoverIcon('pin')}</span><b>Address</b></div>
-      <div class="lh-val">${id.addressLines.map(esc).join('<br/>')}</div>
-    </div>
-    <div class="lh-col wide">
-      <div class="lh-head"><span class="lh-ic">${quotationCoverIcon('mail')}</span><b>Email</b></div>
-      <div class="lh-val">${id.emails.map(esc).join('<br/>')}</div>
-    </div>
-    <div class="lh-col">
-      <div class="lh-head"><span class="lh-ic">${quotationCoverIcon('phone')}</span><b>Phone</b></div>
-      <div class="lh-val">${id.phones.map(esc).join('<br/>')}</div>
-    </div>
+// A column is printed only when it has something in it. Printing the heading over an empty
+// value — "ADDRESS" with nothing under it — reads as a broken document rather than as a detail
+// the agency has not filled in yet, and a tenant that has entered only a phone number should
+// get a letterhead with a phone number on it, not three labels and one value.
+const letterhead = (brandHtml, id) => {
+  const col = (icon, head, values, cls = '') => (values.length
+    ? `<div class="lh-col${cls ? ` ${cls}` : ''}">
+      <div class="lh-head"><span class="lh-ic">${quotationCoverIcon(icon)}</span><b>${head}</b></div>
+      <div class="lh-val">${values.map(esc).join('<br/>')}</div>
+    </div>`
+    : '');
+  const cols = [
+    col('pin', 'Address', id.addressLines),
+    col('mail', 'Email', id.emails, 'wide'),
+    col('phone', 'Phone', id.phones),
+  ].join('');
+  // With nothing to show beside it the brand block takes the whole bar rather than sitting in
+  // its narrow first column with three empty ones alongside.
+  return `
+  <div class="lh${cols ? '' : ' lh-bare'}">
+    <div class="brand">${brandHtml}</div>${cols}
   </div>`;
+};
 
 const BOTTOMBAR = '<div class="bottombar"></div>';
 
 // Build the self-contained HTML for a populated quote document.
 export function quotationHtml(q, org = null) {
   const orgLogo = org?.images?.logo || null;
+  // Everything the document says about the agency comes from this tenant's own profile.
+  const id = orgIdentity(org);
+  // No uploaded logo: the agency's own name set as a wordmark. This used to be a hardcoded
+  // "IRSHAD TRAVELS / YOUR MALDIVES SPECIALIST" lockup, so every tenant that had not uploaded
+  // a logo sent quotations under another agency's brand. A tenant with no name either gets the
+  // mark alone rather than somebody else's.
   const brandHtml = orgLogo
     ? `<img class="logoimg" src="${orgLogo}"/>`
     : `<div class="brand-fallback">
         <div class="brandmark"><span></span></div>
-        <div><div class="brandword"><b>IRSHAD</b><strong>TRAVELS</strong></div><div class="brandtag">YOUR MALDIVES SPECIALIST</div></div>
+        ${id.name ? `<div><div class="brandword"><b>${esc(id.name)}</b></div>${
+  id.officialName && id.officialName !== id.name ? `<div class="brandtag">${esc(id.officialName)}</div>` : ''
+}</div>` : ''}
       </div>`;
-  // Everything the document says about the agency comes from this tenant's own profile.
-  const id = orgIdentity(org);
   const bank = orgBank(org);
   const LETTERHEAD = letterhead(brandHtml, id);
   const logoIcon = orgLogo ? `<img class="logoimg" src="${orgLogo}"/>` : '<div class="logo">&#129517;</div>';
@@ -138,8 +151,6 @@ export function quotationHtml(q, org = null) {
   const startRaw = q.startDate || q.query?.startDate;
   const start = startRaw ? new Date(startRaw) : null;
   const end = start ? addDays(start, q.nights || 0) : null;
-  const tripTitle = `${q.nights}N${(q.nights || 0) + 1}D ${pkg.name || 'Package'} Tour to the Maldives`;
-
   const cats = { hotel: 0, tour: 0, permits: 0, ferry: 0, misc: 0 };
   (q.costItems || []).forEach((it) => {
     const label = String(it.label || '').toLowerCase();
@@ -176,7 +187,16 @@ export function quotationHtml(q, org = null) {
     names: bannerNames,
   });
   const tcSections = theme.terms;
-  const whyUs = { points: (org?.quotation?.whyUs || []).map((w) => ({ title: w.title, text: w.text })) };
+  // The WHY US pages. These used to come from the static company config, so when that
+  // fallback was removed they rendered empty for every tenant; they now come from the
+  // organization's own quotation settings, and the pages are dropped entirely when it has
+  // not filled them in — a blank page headed "WHY US" sells nothing.
+  const whyUs = {
+    points: (org?.quotation?.whyUs || []).map((w) => ({ title: w.title, text: w.text })),
+    headline: org?.quotation?.whyUsHeadline || '',
+    reviewImages: org?.quotation?.reviewImages || [],
+    reviewLinks: (org?.quotation?.reviewLinks || []).map((r) => ({ label: r.label, url: r.url })),
+  };
   const gallery = [];
 
   // ---- Ferry / transfer table ----
@@ -343,13 +363,18 @@ export function quotationHtml(q, org = null) {
   // bundled logo files. Any missing file falls back to the CSS-drawn version.
   const coverArt = {};
   const waveImg = coverArt.wave ? assetUri(coverArt.wave) : '';
-  const aatoImg = coverArt.aato ? assetUri(coverArt.aato) : '';
-  const adtoiImg = coverArt.adtoi ? assetUri(coverArt.adtoi) : '';
-  const googleImg = assetUri('google-logo.png');
-  const taImg = assetUri('ta-logo.png');
+  // The cover's "Trusted & Recognised" band. Only what this organization has entered under
+  // Quotation Template > Accreditations: the four emblems that used to live here (TAAI, ADTOI
+  // and two 5.0-star review badges) belonged to one agency and were printed for every tenant,
+  // claiming memberships and ratings they may not hold. Nothing entered -> no band.
+  const accreditations = (org?.quotation?.accreditations || [])
+    .slice()
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .filter((a) => a && (a.label || a.image));
   // The cover band used to end "Tour to the Maldives" whatever the trip was. It now names the
   // destinations on the query, and says nothing when there are none.
   const coverDestLine = (q.query?.destinations || []).map((d) => d?.name || d).filter(Boolean).join(', ');
+  const heroHeadline = coverDestLine || (q.packages || []).flatMap((p0) => (p0.hotels || []).map((h) => h.city)).filter(Boolean)[0] || '';
   const destItems = (() => {
     const m = new Map();
     primaryHotels.forEach((h) => { const c = h.city || ''; if (c) m.set(c, (m.get(c) || 0) + ((h.nights || []).length || 1)); });
@@ -364,6 +389,21 @@ export function quotationHtml(q, org = null) {
   const heroImg = configuredHero
     ? (heroHasEmbeddedArtwork ? assetUri(configuredHero) : configuredHero)
     : (gallery[2] || gallery[0] || '');
+
+  // What is written over the cover banner.
+  //
+  // This was three fixed lines — "More Than Just a Holiday", "Maldives", "Turquoise Seas /
+  // Memorable Journeys" — so a Kerala quotation went out with MALDIVES set across its cover.
+  // The destination now comes from the trip, and nothing else is written over the banner:
+  // the tagline already prints as the footer slogan on this same page, so putting it here
+  // too said the same sentence to the guest twice. With no destination there is no overlay
+  // at all, because an agency's own artwork usually carries its words already and a wrong
+  // word over it is worse than none.
+  //
+  // Bundled artwork never takes an overlay: its text is part of the image.
+  const heroOverlay = (heroHasEmbeddedArtwork || !heroHeadline) ? '' : `<div class="hero2-body">
+      <div class="hx-title">${esc(heroHeadline)}</div>
+    </div>`;
 
   // City a given trip day belongs to: the hotel night's city, else (a day
   // with no hotel night — the departure day) that day's own transport
@@ -674,11 +714,13 @@ export function quotationHtml(q, org = null) {
   }).join('');
 
   // ---- Additional information page pieces ----
-  const aiCard = (title, cls, items) => `
+  // Returns nothing for an empty list. The row is flex, so the cards that remain widen to
+  // fill it; a card with no items printed as an empty coloured box taking a third of the page.
+  const aiCard = (title, cls, items) => (!(items || []).length ? '' : `
     <div class="aicard ${cls}">
       <div class="aihead">${title}</div>
       <div class="aibody">${(items || []).map((x) => `<div class="aiitem"><span class="dot"></span><span>${esc(x)}</span></div>`).join('')}</div>
-    </div>`;
+    </div>`);
   // The scan-to-pay image belonged to the static config's own account; there is no per-tenant
   // equivalent yet, so the card is left out rather than showing someone else's QR code.
   const paymentQr = '';
@@ -695,13 +737,34 @@ export function quotationHtml(q, org = null) {
   const extras = (pkg.extras || []).map((e) => e.label || e.name).filter(Boolean).join(', ');
 
   // ---- Client review posters (Why Us + closing pages) ----
-  // Asset filenames are embedded as data URIs; http(s) URLs pass through.
+  //
+  // Three kinds of value land here and all three have to survive. A CDN url and a data URI
+  // are already the image and pass straight through; only a bare filename is a bundled asset
+  // that still has to be read off disk. The test used to be http(s)-only, so an uploaded
+  // poster — which arrives as a data URI whenever Cloudinary is not configured — was handed
+  // to assetUri(), found no such file, and was silently dropped: the agency uploaded four
+  // posters and the WHY US page still came out empty.
   const reviewImgs = (whyUs.reviewImages || [])
-    .map((f) => (/^https?:/i.test(f) ? f : assetUri(f)))
+    .map((f) => (/^(https?:|data:)/i.test(f) ? f : assetUri(f)))
     .filter(Boolean);
   const reviewCell = (src) => `<div class="rimg"><img src="${esc(src)}" alt=""/></div>`;
   const reviewGrid = reviewImgs.slice(0, 4).map(reviewCell).join('');
   const reviewRow = reviewImgs.slice(4).map(reviewCell).join('');
+
+  // WHY US gets a sheet of its own only when there are posters to fill one. A headline on
+  // its own left an A4 page 92% white, so it travels down to the closing page instead; with
+  // neither headline nor poster there is no WHY US at all. (Before this it printed the words
+  // "No review images configured" to the guest, on a page of its own.)
+  const whyUsBlock = (headline) => `
+  <div class="band">WHY US:</div>
+  ${headline ? `<div class="script">${esc(headline)}</div>` : ''}
+  ${reviewGrid ? `<div class="rgrid">${reviewGrid}</div>` : ''}`;
+  const whyUsPage = reviewGrid ? `
+<div class="page pb">${whyUsBlock(whyUs.headline)}
+  ${BOTTOMBAR}
+</div>` : '';
+  // What rides on the closing page when there was no poster page to carry it.
+  const whyUsInline = (!reviewGrid && whyUs.headline) ? whyUsBlock(whyUs.headline) : '';
 
   const reviewRows = (whyUs.reviewLinks || []).map((rl) => `
     <div class="rm-row"><b>${esc(rl.label)}:</b><span class="rm-url">${esc(rl.url)}</span></div>`).join('');
@@ -733,6 +796,10 @@ export function quotationHtml(q, org = null) {
   /* ---- letterhead: brand + icon columns (Address | Email | Phone) ---- */
   .lh { display: flex; align-items: center; margin-bottom: 8px; }
   .brand { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 30%; flex-shrink: 0; padding-right: 12px; }
+  /* No contact columns to sit beside: the brand centres on the bar instead of hugging a
+     30% column with empty space to its right. */
+  .lh.lh-bare { justify-content: center; }
+  .lh.lh-bare .brand { width: auto; justify-content: center; padding-right: 0; }
   .logo { width: 38px; height: 38px; border-radius: 10px; background: var(--deep); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 19px; flex-shrink: 0; }
   .logoimg { height: 62px; max-width: 100%; object-fit: contain; }
   .logoimg.lg { height: 64px; max-width: 260px; }
@@ -872,7 +939,10 @@ export function quotationHtml(q, org = null) {
   .hx-script::after { content: ''; display: block; width: 25mm; height: 1.5px; margin: 4px auto 0; border-radius: 99px; background: var(--orange); transform: rotate(-8deg); }
   .hx-script span { display: block; }
   .hx-title { position: absolute; left: 0; right: 0; top: 36mm; text-align: center; font-family: 'Dancing Script', 'Segoe Script', cursive; font-size: 52px; font-weight: 700; letter-spacing: 1px; line-height: 1; color: var(--q-primary-dark); text-shadow: 0 1px 1px rgba(255,255,255,0.5); }
-  .hx-title::after { content: 'EXPLORE  •  EXPERIENCE  •  BELONG'; display: block; font-family: 'Plus Jakarta Sans', Arial, sans-serif; font-size: 7px; letter-spacing: 0.33em; font-weight: 800; margin: 5px 0 0 0.3em; color: var(--q-primary); }
+  /* Was a fixed 'EXPLORE • EXPERIENCE • BELONG' under the destination — one agency's
+     strapline on every tenant's cover. The rule is kept for the spacing it gives the
+     title block; the words are gone. */
+  .hx-title::after { content: ''; display: block; font-family: 'Plus Jakarta Sans', Arial, sans-serif; font-size: 7px; letter-spacing: 0.33em; font-weight: 800; margin: 5px 0 0 0.3em; color: var(--q-primary); }
   .hx-why { position: absolute; right: 9mm; bottom: 22mm; width: 40mm; transform: rotate(-8deg); font-family: 'Dancing Script', 'Segoe Script', cursive; font-size: 15px; line-height: 1.05; text-align: center; color: var(--q-primary-dark); }
   .hx-why span { display: block; color: var(--q-primary-dark); }
   .hx-point, .hx-pillwrap, .hx-icons { display: none; }
@@ -906,15 +976,16 @@ export function quotationHtml(q, org = null) {
   .recognised { flex: 1; display: flex; align-items: center; justify-content: space-around; background: #fff; }
   .recognised .recognised-cell { flex: 1; min-width: 0; text-align: center; padding: 3px 4px; border-left: 1px solid #cdd9e8; color: var(--q-primary); }
   .recognised .recognised-cell:first-child { border-left: 0; }
-  .recognised .aatologo { display: inline-block; border: 2px solid #0b8bd3; border-radius: 50%; padding: 5px 10px; font-size: 16px; font-weight: 800; letter-spacing: 0.16em; color: #0b5aa5; line-height: 1; }
-  .recognised .adtoi { font-size: 20px; color: #a87928; letter-spacing: 0.06em; }
-  .recognised .google { font-size: 17px; font-weight: 800; color: #1b57bc; }
-  .recognised .trip { font-size: 19px; color: #111; }
+  /* Mark shown when an accreditation has no logo uploaded — the label in a ringed pill, so a
+     text-only entry still reads as an emblem rather than as a stray word. */
+  .recognised .rmark { display: inline-block; border: 2px solid var(--q-primary); border-radius: 50%; padding: 5px 10px; font-size: 15px; font-weight: 800; letter-spacing: 0.12em; color: var(--q-primary); line-height: 1; }
   .recognised small { display: block; font-size: 7px; font-weight: 700; line-height: 1.1; margin-top: 2px; }
-  .cover-footer { position: relative; min-height: 20mm; margin-top: 3px; overflow: hidden; color: var(--q-primary); text-align: center; }
+  /* margin-top:auto pins the wave to the foot of the cover. Without it a cover whose
+     content stopped short left the decorative swoosh stranded half-way up the sheet with
+     white below it, which reads as a rendering fault rather than as white space. */
+  .cover-footer { margin-top: auto; position: relative; min-height: 20mm; overflow: hidden; color: var(--q-primary); text-align: center; }
   .footer-slogan { position: relative; z-index: 2; font-family: 'Dancing Script', 'Segoe Script', cursive; font-size: 13px; padding: 1px 10px 4px; }
   .footer-slogan span { color: #ed5b20; }
-  .footer-palm { position: absolute; left: 1mm; bottom: -6mm; font-size: 45px; transform: rotate(-8deg); }
   .footer-wave { position: absolute; left: -4%; right: -4%; bottom: -13mm; height: 19mm; border-radius: 50% 50% 0 0; background: var(--q-primary); box-shadow: 0 -4px 0 #0c8cdb, 0 -7px 0 var(--q-accent), 0 -10px 0 #fff, 0 -13px 0 #0c8cdb; }
   /* ---- brochure cover: printable width, crisp HTML text over high-res artwork ---- */
   .cover-page.cover-static { margin-left: 0; margin-right: 0; width: 100%; padding: 0; }
@@ -940,14 +1011,12 @@ export function quotationHtml(q, org = null) {
   .rlogo { display: block; height: 12.5mm; max-width: 92%; margin: 0 auto 2px; object-fit: contain; }
   .rlogo.sq { height: 9.5mm; margin-bottom: 3px; }
   .recognised small .rating { font-size: 11px; color: var(--q-primary); }
-  .cover-footer.art { min-height: 0; height: 28mm; margin-top: 4px; overflow: hidden; }
+  .cover-footer.art { min-height: 0; height: 28mm; margin-top: auto; overflow: hidden; }
   /* Shorter band: the art is scaled to 28mm (natural ~33mm) instead of cropped, so palms, sun and islands stay whole. */
   .wave-img { display: block; width: 100%; height: 100%; object-fit: fill; }
   .cover-footer.art .footer-slogan { position: absolute; left: 11%; right: 16.4%; top: 0; height: 26%; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 0; background: #fff; font-family: 'Plus Jakarta Sans', Arial, sans-serif; font-style: italic; font-weight: 700; font-size: 10.5px; color: var(--q-primary); white-space: nowrap; }
   .cover-footer.art .footer-slogan .or { color: #ed5b20; margin-left: 4px; }
   .footer-slogan .rule { display: inline-block; width: 24px; height: 1.5px; background: var(--q-primary); margin: 0 8px; }
-  .footer-discover { position: absolute; right: 0.4%; top: 0; width: 16%; height: 35%; z-index: 3; padding-top: 3px; background: transparent; text-align: center; font-size: 6.3px; font-weight: 800; letter-spacing: 0.1em; line-height: 1.3; text-transform: uppercase; color: var(--q-primary); white-space: nowrap; }
-  .footer-discover::after { content: ''; display: block; width: 64%; height: 1.5px; margin: 2px auto 0; border-radius: 99px; background: #ed5b20; }
   .bottombar.navy { background: var(--q-primary); }
   .rbadge { min-width: 140px; max-width: 220px; min-height: 96px; border: 1px solid var(--line); border-radius: 10px; background: #fff; display: flex; align-items: center; justify-content: center; padding: 8px 14px; box-shadow: 0 1px 3px rgba(15,45,80,0.08); }
   .rbadge img { max-width: 100%; max-height: 120px; object-fit: contain; }
@@ -1162,11 +1231,7 @@ export function quotationHtml(q, org = null) {
   <div class="hero2">
     <img class="hero2-img" src="${esc(heroImg)}" alt=""/>
     <div class="hero2-shade"></div>
-    ${heroHasEmbeddedArtwork ? '' : `<div class="hero2-body">
-      <div class="hx-script">More Than Just<span>a Holiday</span></div>
-      <div class="hx-title">Maldives</div>
-      <div class="hx-why">Turquoise Seas<span>Memorable Journeys</span></div>
-    </div>`}
+    ${heroOverlay}
   </div>` : ''}
   <div class="coverband"><span class="cb-date">${start ? new Date(start).getDate() : '&mdash;'}</span><span>${q.nights} Nights ${(q.nights || 0) + 1} Days ${esc(pkg.name || 'Package')}${coverDestLine ? ` Tour to ${esc(coverDestLine)}` : ''}</span></div>
   ${destItems.length ? `<div class="destcov">
@@ -1199,20 +1264,24 @@ export function quotationHtml(q, org = null) {
       <div class="ss">${pax} Pax total</div>
     </div>
   </div>
-  <div class="recogrow">
+  ${accreditations.length ? `<div class="recogrow">
     <div class="trust-ribbon">Trusted &amp;<br/>Recognised</div>
     <div class="recognised">
-      <div class="recognised-cell">${aatoImg ? `<img class="rlogo" src="${aatoImg}" alt="TAAI"/>` : '<div class="aatologo">TAAI</div>'}<small>TRAVEL AGENTS<br/>ASSOCIATION OF INDIA<br/>Since 1951</small></div>
-      <div class="recognised-cell">${adtoiImg ? `<img class="rlogo" src="${adtoiImg}" alt="ADTOI"/>` : '<div class="adtoi">adtoi</div>'}<small>ASSOCIATION OF DOMESTIC<br/>TOUR OPERATORS OF INDIA</small></div>
-      <div class="recognised-cell">${googleImg ? `<img class="rlogo sq" src="${googleImg}" alt="Google"/>` : '<div class="google">G</div>'}<small><b class="rating">5.0 &#9733;</b><br/>Google Reviews</small></div>
-      <div class="recognised-cell">${taImg ? `<img class="rlogo sq" src="${taImg}" alt="Tripadvisor"/>` : '<div class="trip">&#9673;</div>'}<small><b class="rating">5.0 &#9733;</b><br/>Tripadvisor</small></div>
+      ${accreditations.map((a) => `<div class="recognised-cell">${a.image
+    ? `<img class="rlogo sq" src="${esc(a.image)}" alt="${esc(a.label || '')}"/>`
+    : `<div class="rmark">${esc(a.label)}</div>`}<small>${a.rating ? `<b class="rating">${esc(a.rating)} &#9733;</b><br/>` : ''}${esc(a.sublabel || (a.image ? a.label : '') || '').replace(/\n/g, '<br/>')}</small></div>`).join('')}
     </div>
-  </div>
+  </div>` : ''}
   ${waveImg ? `<div class="cover-footer art">
     <img class="wave-img" src="${waveImg}" alt=""/>
-    <div class="footer-slogan"><span class="rule"></span>We Don’t Create Thousands of Itineraries. <span class="or">We Create Thousands of Memories.</span><span class="rule"></span></div>
-    <div class="footer-discover">Discover<br/>Maldives<br/>Differently</div>
-  </div>` : `<div class="cover-footer"><div class="footer-slogan">We Don’t Create Thousands of Itineraries. <span>We Create Thousands of Memories.</span></div><div class="footer-palm">&#129517;</div><div class="footer-wave"></div></div>`}
+    ${id.tagline ? `<div class="footer-slogan"><span class="rule"></span>${esc(id.tagline)}<span class="rule"></span></div>` : ''}
+  </div>` : (id.tagline
+    // The slogan and the palm were one agency's cover ("We Don't Create Thousands of
+    // Itineraries…", "Discover Maldives Differently") printed on every tenant's quotation,
+    // including trips nowhere near the Maldives. The line now comes from the tenant's own
+    // tagline, and the decorative wave carries the footer on its own when there is none.
+    ? `<div class="cover-footer"><div class="footer-slogan">${esc(id.tagline)}</div><div class="footer-wave"></div></div>`
+    : '<div class="cover-footer bare"><div class="footer-wave"></div></div>')}
 </div>
 
 <!-- ===== PAGE 2 — Quote summary ===== -->
@@ -1284,7 +1353,6 @@ ${optActs ? `<div class="page pb">
 <div class="page pb">
   <div class="ai-banner">Additional Information</div>
   <div class="ai3col">
-    ${aiCard('Note', 'navy', [])}
     ${aiCard('Inclusions', 'green', inclusions)}
     ${aiCard('Exclusions', 'red', exclusions)}
   </div>
@@ -1352,16 +1420,12 @@ ${optActs ? `<div class="page pb">
   ${BOTTOMBAR}
 </div>
 
-<!-- ===== PAGE 5 — Why Us (client review posters) ===== -->
-<div class="page pb">
-  <div class="band">WHY US:</div>
-  ${whyUs.headline ? `<div class="script">${esc(whyUs.headline)}</div>` : ''}
-  ${reviewGrid ? `<div class="rgrid">${reviewGrid}</div>` : '<p class="muted" style="margin-top:12px">No review images configured.</p>'}
-  ${BOTTOMBAR}
-</div>
+<!-- ===== PAGE 5 — Why Us (client review posters) — omitted when the tenant has none ===== -->
+${whyUsPage}
 
 <!-- ===== PAGE 6 — More reviews + closing ===== -->
 <div class="page">
+  ${whyUsInline}
   <div class="band">An Experience that you will Never Forget:</div>
   ${reviewRow ? `<div class="rrow">${reviewRow}</div>` : ''}
   ${reviewRows ? `

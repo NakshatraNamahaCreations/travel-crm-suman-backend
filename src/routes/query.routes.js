@@ -10,6 +10,7 @@ import {
   deleteQuery,
   uploadQueriesCsv,
   sendQueryWhatsAppTemplate,
+  nextReference,
 } from '../controllers/query.controller.js';
 import { protect, can } from '../middleware/auth.js';
 import { retenant } from '../tenant/middleware.js';
@@ -22,6 +23,8 @@ const router = Router();
 router.use(protect);
 
 router.get('/stats', queryStats);
+// Before '/:id', or 'next-reference' is read as a trip id.
+router.get('/next-reference', nextReference);
 router.get('/', listQueries);
 router.post('/upload-csv', can('trips.create'), upload.single('file'), retenant, uploadQueriesCsv);
 router.get('/:id', getQuery);

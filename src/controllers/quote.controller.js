@@ -12,8 +12,11 @@ import { renderQuotation } from '../pdf/renderQuotation.js';
 import { voucherHtml } from '../pdf/voucherHtml.js';
 import { OrgProfile } from '../models/OrgProfile.js';
 import { htmlToPdf } from '../pdf/renderPdf.js';
-import { sendMail, emailEnabled } from '../utils/mailer.js';
-import { sendWhatsAppText, whatsappEnabled } from '../utils/whatsapp.js';
+import { sendMail, emailEnabled, transportFor } from '../utils/mailer.js';
+import {
+  sendWhatsAppText, sendWhatsAppDocument, whatsappEnabled, CAPTION_LIMIT,
+} from '../utils/whatsapp.js';
+import { ensureShareToken, shareUrlFor } from '../utils/shareToken.js';
 import { env } from '../config/env.js';
 import { resolveSessionId } from './whatsappConnection.controller.js';
 import { Booking } from '../models/Booking.js';
@@ -413,11 +416,34 @@ export const quoteVoucher = asyncHandler(async (req, res) => {
    so PDF_CACHE_DIR governs persistence for both. */
 const pdfCacheDir = process.env.PDF_CACHE_DIR || path.join(os.tmpdir(), 'tcrm-img-cache');
 
+/* What the cache key calls "the current look".
+ *
+ * This was a hand-written 'v20' with a comment asking whoever changed a template to bump it.
+ * The first time a template actually changed, it was not bumped — so every download kept
+ * serving the previous design off disk while the on-screen preview, which is never cached,
+ * showed the new one. Two documents, same quote, different layouts, and nothing to suggest
+ * why.
+ *
+ * It is derived from the renderers themselves now. Edit any of them and every cached PDF is
+ * invalidated on the next start, with nobody having to remember. Read once at module load:
+ * the files cannot change under a running process.
+ */
+const RENDER_VERSION = (() => {
+  const dir = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', 'pdf');
+  const h = crypto.createHash('sha1');
+  for (const f of ['renderQuotation.js', 'quotationHtml.js', 'quotationModernHtml.js', 'quotationPremiumHtml.js']) {
+    try {
+      h.update(fs.readFileSync(path.join(dir, f)));
+    } catch {
+      // A renderer that cannot be read still has to contribute something stable, or two
+      // different sets of templates would share a cache key.
+      h.update(f);
+    }
+  }
+  return h.digest('hex').slice(0, 12);
+})();
+
 function quotePdfCacheFile(quote, org) {
-  // Bump RENDER_VERSION when the template or bundled assets change, so cached
-  // PDFs from the older look are re-rendered.
-  // v20: the document became per-organization (palette, destination cover banner, Terms).
-  const RENDER_VERSION = 'v20';
   const stamp = crypto.createHash('sha1')
     .update(RENDER_VERSION)
     .update(String(quote._id))
@@ -491,8 +517,14 @@ export const quotePdf = asyncHandler(async (req, res) => {
   return res.send(pdf);
 });
 
-// GET /api/quotes/email-status — whether SMTP is configured
-export const emailStatus = asyncHandler(async (req, res) => ok(res, { enabled: emailEnabled() }));
+// GET /api/quotes/email-status — whether a quotation can actually be emailed.
+//
+// Not just "is email configured": every quotation carries a PDF, and only SMTP can send an
+// attachment, so an EmailJS-only setup can send the welcome mail and still not this.
+export const emailStatus = asyncHandler(async (req, res) => ok(res, {
+  enabled: !!transportFor({ attachments: [{}] }),
+  anyEmail: emailEnabled(),
+}));
 
 // POST /api/quotes/:id/email — email the quotation PDF to the guest
 export const emailQuote = asyncHandler(async (req, res) => {
@@ -569,19 +601,47 @@ export const shareWhatsApp = asyncHandler(async (req, res) => {
   const text = String(req.body.text || '').trim();
   if (!text) throw ApiError.badRequest('Nothing to send');
 
-  const result = await sendWhatsAppText({
-    phone,
-    name: guest.name,
-    text,
-    // This organization's own linked number, so the guest hears from the company they enquired with.
-    sessionId: env.whatsapp.provider === 'openwa' ? await resolveSessionId() : undefined,
+  // This organization's own linked number, so the guest hears from the company they enquired with.
+  const sessionId = env.whatsapp.provider === 'openwa' ? await resolveSessionId() : undefined;
+  const common = { phone, name: guest.name, sessionId };
+
+  // Without this the message said "a detailed PDF itinerary is attached" and nothing was ever
+  // attached — the guest was told to look for a file that did not exist.
+  if (!req.body.attachPdf) {
+    const result = await sendWhatsAppText({ ...common, text });
+    if (quote.status === 'draft') { quote.status = 'sent'; await quote.save(); }
+    return ok(res, { sent: true, pdf: false, ...result });
+  }
+
+  const org = await OrgProfile.getFor(req.organizationId).catch(() => null);
+  const pdf = await htmlToPdf(renderQuotation(quote.toObject(), org?.toObject()));
+  const filename = `Quotation-${quote.quoteNumber || quote._id}.pdf`;
+
+  // Gallabox never takes the bytes — Meta's API fetches a URL itself — so a public link is
+  // minted for that path. OpenWA gets the file directly and needs no link.
+  let link = null;
+  if (env.whatsapp.provider !== 'openwa') {
+    link = shareUrlFor('quote', await ensureShareToken(quote));
+  }
+
+  // A package message is routinely longer than a caption may be. Rather than let the gateway
+  // refuse the send, the long text goes first as its own message and the file follows.
+  const captionFits = text.length <= CAPTION_LIMIT;
+  if (!captionFits) await sendWhatsAppText({ ...common, text });
+
+  const result = await sendWhatsAppDocument({
+    ...common,
+    base64: pdf.toString('base64'),
+    link,
+    filename,
+    caption: captionFits ? text : `Quotation ${quote.quoteNumber || ''}`.trim(),
   });
 
   if (quote.status === 'draft') {
     quote.status = 'sent';
     await quote.save();
   }
-  return ok(res, { sent: true, ...result });
+  return ok(res, { sent: true, pdf: true, filename, ...result });
 });
 
 // DELETE /api/quotes/:id

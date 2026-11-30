@@ -34,6 +34,14 @@ const intervalSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// `cityRef` / `stateRef` are the optional link to a City or State row. The name itself always
+// travels beside them in `city` / `state`, so a name with no row behind it — Google's spelling
+// for a town nobody has added yet, a bulk import, a hotel from before these refs existed — is
+// simply not linked. Without this setter such a value reached the cast and the whole save
+// failed with: Cast to ObjectId failed for value Bengaluru — losing the hotel over a
+// field that was never required.
+const refOrNone = (v) => (/^[0-9a-fA-F]{24}$/.test(String(v ?? '')) ? v : undefined);
+
 const hotelSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
@@ -41,9 +49,9 @@ const hotelSchema = new mongoose.Schema(
     location: {
       label: { type: String, trim: true }, // "city location" used for matching/filters
       city: { type: String, trim: true },   // plain string (kept for search/display)
-      cityRef: { type: mongoose.Schema.Types.ObjectId, ref: 'City' },
+      cityRef: { type: mongoose.Schema.Types.ObjectId, ref: 'City', set: refOrNone },
       state: { type: String, trim: true },  // plain string (kept for search/display)
-      stateRef: { type: mongoose.Schema.Types.ObjectId, ref: 'State' },
+      stateRef: { type: mongoose.Schema.Types.ObjectId, ref: 'State', set: refOrNone },
       country: { type: String, trim: true, default: 'India' },
       pin: { type: String, trim: true },
       street: { type: String, trim: true },

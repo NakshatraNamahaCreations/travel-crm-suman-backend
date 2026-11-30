@@ -12,6 +12,9 @@
 
 import { quotationHtml } from './quotationHtml.js';
 import { quotationModernHtml } from './quotationModernHtml.js';
+import { quotationPremiumHtml } from './quotationPremiumHtml.js';
+import { quotationLuxuryHtml } from './quotationLuxuryHtml.js';
+import { pickTemplate, tripOf } from '../utils/quotationTheme.js';
 
 export const QUOTATION_TEMPLATES = [
   {
@@ -24,12 +27,41 @@ export const QUOTATION_TEMPLATES = [
     label: 'Modern letterhead',
     description: 'Letterhead on every page, a quote summary, accommodation cards, a day table and a closing contact page.',
   },
+  {
+    key: 'premium',
+    label: 'Premium editorial',
+    description: 'A photographic cover, hairline rules and a day-by-day timeline. Flows to the length of the trip instead of padding every section out to a full page.',
+  },
+  {
+    key: 'luxury',
+    label: 'Luxury boutique',
+    description: 'A brochure: full-page photographic cover, the itinerary written as a numbered journey, and the price shown once rather than itemised. For honeymoon and resort packages.',
+  },
 ];
 
-const RENDERERS = { classic: quotationHtml, modern: quotationModernHtml };
+const RENDERERS = { classic: quotationHtml, modern: quotationModernHtml, premium: quotationPremiumHtml, luxury: quotationLuxuryHtml };
+
+/**
+ * Which layout a given quotation uses.
+ *
+ * The destination decides first: an agency selling both a glossy beach package and a plain
+ * corporate tour wants them to look like different documents, and the destination is the one
+ * fact that is true of the whole quote. A destination with no layout of its own falls back to
+ * the organization's default, and an unknown or missing key to 'classic', which is what every
+ * organization received before any of this existed.
+ *
+ * It uses the same matcher as the cover image, on the same trip facts, so the layout and the
+ * photograph can never come from two different destinations.
+ *
+ * @param {object} quote plain quote object  @param {object|null} org plain OrgProfile
+ * @returns {{key: string, source: string}}  `source` says which rule answered
+ */
+export function quotationLayoutFor(quote, org = null) {
+  const { key, source } = pickTemplate(org, tripOf(quote));
+  return RENDERERS[key] ? { key, source } : { key: 'classic', source: 'fallback' };
+}
 
 /** @param {object} quote plain quote object  @param {object|null} org plain OrgProfile */
 export function renderQuotation(quote, org = null) {
-  const key = org?.quotation?.template;
-  return (RENDERERS[key] || quotationHtml)(quote, org);
+  return RENDERERS[quotationLayoutFor(quote, org).key](quote, org);
 }

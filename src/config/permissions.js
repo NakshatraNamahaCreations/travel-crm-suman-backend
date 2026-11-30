@@ -67,8 +67,25 @@ export const ROLE_DEFAULTS = {
   ],
 };
 
-export function roleDefaults(role) {
+/**
+ * What a role grants before any per-user override.
+ *
+ * The lists above are the starting point every organization gets. An agency that wants its
+ * sales staff to raise invoices, or its operations team kept out of master data, saves its own
+ * list against the role (Settings > Roles & Permissions) and that wins — per company, so one
+ * agency's policy does not become everybody's.
+ *
+ * @param role    'sales' | 'operations' | 'accounts' | 'admin' | 'manager'
+ * @param custom  the organization's saved lists, keyed by role (a Map or a plain object).
+ *                Anything unset falls back to the built-in list for that role.
+ */
+export function roleDefaults(role, custom = null) {
+  // Admin and manager run the company; they are deliberately not configurable, because a
+  // policy that can remove an admin's own access to Settings can lock everyone out.
   if (SUPER_ROLES.includes(role)) return ALL_PERMISSIONS;
+
+  const saved = custom && (typeof custom.get === 'function' ? custom.get(role) : custom[role]);
+  if (Array.isArray(saved)) return saved.filter((k) => ALL_PERMISSIONS.includes(k));
   return ROLE_DEFAULTS[role] || [];
 }
 
@@ -90,14 +107,14 @@ function readOverride(overrides, key) {
   return overrides[enc] === undefined ? overrides[key] : overrides[enc];
 }
 
-export function userCan(user, key) {
+export function userCan(user, key, custom = null) {
   if (!user) return false;
   const ov = readOverride(user.permissionOverrides, key);
   if (ov !== undefined && ov !== null) return !!ov;
-  return roleDefaults(user.role).includes(key);
+  return roleDefaults(user.role, custom).includes(key);
 }
 
 // Flat list of every permission this user effectively holds (sent to the client).
-export function effectivePermissions(user) {
-  return ALL_PERMISSIONS.filter((k) => userCan(user, k));
+export function effectivePermissions(user, custom = null) {
+  return ALL_PERMISSIONS.filter((k) => userCan(user, k, custom));
 }

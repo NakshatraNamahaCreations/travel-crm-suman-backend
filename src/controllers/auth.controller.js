@@ -21,7 +21,10 @@ const withPermissions = (user) => {
   if (org && typeof org === 'object') {
     org.modules = orgModules(org);
   }
-  return { ...json, permissions: effectivePermissions(user) };
+  // Resolved against this company's own role policy, so what the browser hides matches
+  // what the server refuses.
+  const policy = user.organization?.rolePermissions || null;
+  return { ...json, permissions: effectivePermissions(user, policy) };
 };
 
 // There is no public registration. Tenant companies are created by the
@@ -48,7 +51,7 @@ export const login = asyncHandler(async (req, res) => {
   const token = signToken(user);
   setAuthCookie(res, token);
   user.password = undefined;
-  if (user.organization) await user.populate('organization', 'name isActive subscription');
+  if (user.organization) await user.populate('organization', 'name isActive subscription rolePermissions');
   return ok(res, { user: withPermissions(user), token });
 });
 
@@ -62,7 +65,7 @@ export const logout = asyncHandler(async (req, res) => {
 export const me = asyncHandler(async (req, res) => {
   const user = await User.findById(req.user._id)
     .populate('team', 'name')
-    .populate('organization', 'name isActive subscription');
+    .populate('organization', 'name isActive subscription rolePermissions');
   return ok(res, { user: withPermissions(user) });
 });
 

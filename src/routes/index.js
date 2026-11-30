@@ -2,6 +2,7 @@ import { Router } from 'express';
 import authRoutes from './auth.routes.js';
 import ownerRoutes from './owner.routes.js';
 import { publicDocRoutes, shareLinkRoutes } from './publicShare.routes.js';
+import publicSiteRoutes from './public.routes.js';
 import { protect, requireModule } from '../middleware/auth.js';
 import { tenantContext } from '../tenant/middleware.js';
 import userRoutes from './user.routes.js';
@@ -30,6 +31,8 @@ import transactionRoutes from './transaction.routes.js';
 import gatewayRoutes from './gateway.routes.js';
 import activityLogRoutes from './activity.routes.js';
 import importRoutes from './import.routes.js';
+import placeRoutes from './places.routes.js';
+import rolePermissionRoutes from './rolePermissions.routes.js';
 import commentRoutes from './comment.routes.js';
 import notificationRoutes from './notification.routes.js';
 import optionRoutes from './option.routes.js';
@@ -67,6 +70,9 @@ router.use('/owner', ownerRoutes);
 // MUST stay above publicDocRoutes: that router ends in a two-segment catch-all
 // ('/:kind/:token'), which would otherwise swallow GET /public/r/<code> as a document request
 // for a document type called "r" and answer a live short link with "Unknown document type".
+// Same catch-all hazard: the price list must be matched before publicDocRoutes treats
+// 'plans' as a document kind.
+router.use('/public', publicSiteRoutes);
 router.use('/public', leadIngestRoutes);
 router.use('/public', publicDocRoutes);
 router.use('/share-links', shareLinkRoutes);
@@ -119,5 +125,10 @@ router.use('/transport-prices', requireModule('transport'), transportPriceRoutes
 router.use('/travel-activities', requireModule('activities'), activityRoutes);
 router.use('/travel-activity-prices', requireModule('activities'), activityPriceRoutes);
 router.use('/services/import', importRoutes);
+// Google address lookup for the hotel form. Not module-gated: it is a field helper, not a
+// feature in the plan, and the hotel route above already guards the page that uses it.
+router.use('/places', placeRoutes);
+// What each role may do in this company. Not module-gated: it governs access itself.
+router.use('/role-permissions', rolePermissionRoutes);
 
 export default router;
