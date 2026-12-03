@@ -9,6 +9,8 @@ import {
   updateStatus,
   deleteQuery,
   uploadQueriesCsv,
+  exportQueries,
+  importSampleXlsx,
   sendQueryWhatsAppTemplate,
   nextReference,
 } from '../controllers/query.controller.js';
@@ -25,6 +27,8 @@ router.use(protect);
 router.get('/stats', queryStats);
 // Before '/:id', or 'next-reference' is read as a trip id.
 router.get('/next-reference', nextReference);
+router.get('/export', exportQueries);
+router.get('/import-sample', importSampleXlsx);
 router.get('/', listQueries);
 router.post('/upload-csv', can('trips.create'), upload.single('file'), retenant, uploadQueriesCsv);
 router.get('/:id', getQuery);

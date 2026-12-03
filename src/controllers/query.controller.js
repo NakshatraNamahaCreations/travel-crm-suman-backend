@@ -327,7 +327,7 @@ export const uploadQueriesCsv = asyncHandler(async (req, res) => {
       rows = matrix.slice(1).map((r) => Object.fromEntries(headers.map((h, idx) => [h, r[idx] ?? ''])));
     }
   } catch {
-    throw ApiError.badRequest('Could not read the CSV file');
+    throw ApiError.badRequest('Could not read the file — save it as .csv or .xlsx and try again');
   }
   if (!rows.length) throw ApiError.badRequest('The file has no data rows');
 
@@ -502,4 +502,83 @@ export const sendQueryWhatsAppTemplate = asyncHandler(async (req, res) => {
 export const nextReference = asyncHandler(async (req, res) => {
   const { peekReferenceId } = await import('../utils/referenceId.js');
   return ok(res, { referenceId: await peekReferenceId(req.organizationId) });
+});
+
+// GET /api/queries/export?format=csv|xlsx (plus the list's own filters)
+//
+// The trips/leads the user can see, as a spreadsheet. The first ten columns are the upload
+// format, in the same order, so an exported file can be edited and imported again; the rest
+// are what the list shows. Same scope as the list: sales staff export only their own.
+const EXPORT_LIMIT = 20000;
+export const exportQueries = asyncHandler(async (req, res) => {
+  const format = req.query.format === 'xlsx' ? 'xlsx' : 'csv';
+  const filter = applyScope(buildFilter(req.query, req.user), ownScope(req.user));
+  const sortParam = /^-?[A-Za-z.]+$/.test(req.query.sort || '') ? req.query.sort : '-createdAt';
+  const items = await Query.find(filter).populate(POPULATE).sort(sortParam).limit(EXPORT_LIMIT).lean();
+
+  const day = (d) => {
+    if (!d) return '';
+    const dt = new Date(d);
+    if (Number.isNaN(dt.getTime())) return '';
+    return `${String(dt.getUTCDate()).padStart(2, '0')}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${dt.getUTCFullYear()}`;
+  };
+  const phoneOf = (g) => {
+    const p = (g?.phones || []).find((x) => x.isPrimary) || g?.phones?.[0];
+    return p?.number ? String(p.number) : '';
+  };
+  const header = [
+    'Destination', 'Start Date', 'No of Nights', 'Trip ID', 'Guest Name', 'Phone Number', 'Email', 'No of Adults', 'Children', 'Comments',
+    'Query No', 'Status', 'Source', 'Sales Person', 'Tags', 'Created On',
+  ];
+  const rows = items.map((q) => [
+    (q.destinations || []).map((d) => d?.name).filter(Boolean).join(', '),
+    day(q.startDate),
+    q.nights ?? '',
+    q.referenceId || '',
+    q.guest?.name || '',
+    phoneOf(q.guest),
+    q.guest?.email || '',
+    q.pax?.adults ?? '',
+    (q.pax?.children || []).map((c) => c?.age ?? '').join(','),
+    q.comments || '',
+    q.queryNumber ?? '',
+    LABEL[q.status] || q.status || '',
+    q.source?.name || '',
+    q.owner?.name || '',
+    (q.tags || []).map((t) => t?.name).filter(Boolean).join(', '),
+    day(q.createdAt),
+  ]);
+
+  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+  const stamp = new Date().toISOString().slice(0, 10);
+  const name = `Leads-${stamp}.${format}`;
+  res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+  res.setHeader('X-Total-Rows', String(rows.length));
+  if (format === 'xlsx') {
+    ws['!cols'] = header.map((h, i) => ({ wch: Math.min(40, Math.max(h.length + 2, ...rows.slice(0, 200).map((r) => String(r[i] ?? '').length + 1))) }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Leads');
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    return res.send(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  // BOM so Excel opens the CSV as UTF-8 (names with accents, ₹).
+  return res.send('\ufeff' + XLSX.utils.sheet_to_csv(ws));
+});
+
+// GET /api/queries/import-sample — the import columns with three example rows, as an Excel file.
+export const importSampleXlsx = asyncHandler(async (req, res) => {
+  const header = ['Destination', 'Start Date', 'No of Nights', 'Trip ID', 'Guest Name', 'Phone Number', 'Email', 'No of Adults', 'Children', 'Comments'];
+  const rows = [
+    ['Rajasthan', '20-12-2026', '9', '1231312', 'Sudhir M', '9999999999', 'sudhir@example.com', '4', '3,3,5,8', ''],
+    ['Sikkim', '13-01-2026', '5', '', 'Anand SS', '', '', '4', '', 'Budget:56,000'],
+    ['Kerala', '07-12-2026', '5', 'AB123232', 'Rajat Sharma', '', 'rajat@example.com', '6', '1,2', '5 star Hotels'],
+  ];
+  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+  ws['!cols'] = header.map((h) => ({ wch: Math.max(14, h.length + 2) }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Leads');
+  res.setHeader('Content-Disposition', 'attachment; filename="leads-import-sample.xlsx"');
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  return res.send(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
 });
