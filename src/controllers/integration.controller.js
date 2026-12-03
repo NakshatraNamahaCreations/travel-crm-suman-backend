@@ -62,11 +62,6 @@ function shape(doc, { withSecrets = false } = {}) {
       legacyPage: m.pageName ? { id: m.pageId, name: m.pageName } : undefined,
     };
   }
-  if (d.type === 'api') {
-    out.endpointUrl = `${base}/api/${d.token}`;
-    out.headerEndpointUrl = `${base}/api`;
-    if (withSecrets) out.apiKey = d.token;
-  }
   return out;
 }
 
@@ -112,7 +107,7 @@ function applyMeta(doc, b) {
 
 // GET /api/integrations
 export const listIntegrations = asyncHandler(async (req, res) => {
-  const rows = await Integration.find({}).select('-events').sort('-createdAt');
+  const rows = await Integration.find({ type: { $in: INTEGRATION_TYPES } }).select('-events').sort('-createdAt');
   return ok(res, {
     items: rows.map((r) => shape(r)),
     publicBaseUrl: env.publicBaseUrl,

@@ -10,7 +10,9 @@ import { tenantPlugin } from '../tenant/tenantPlugin.js';
 // so it is looked up globally (no tenant context) and everything after the lookup runs inside
 // the organization the row belongs to.
 
-export const INTEGRATION_TYPES = ['google_ads', 'meta', 'api'];
+export const INTEGRATION_TYPES = ['google_ads', 'meta'];
+// 'api' (Custom API) was removed; kept here only so rows created before then stay readable.
+const STORED_TYPES = [...INTEGRATION_TYPES, 'api'];
 
 export const newIntegrationToken = () => crypto.randomBytes(24).toString('hex'); // 48 hex chars
 export const newIntegrationSecret = () => crypto.randomBytes(16).toString('hex'); // 32 hex chars
@@ -31,7 +33,7 @@ const eventSchema = new mongoose.Schema(
 
 const integrationSchema = new mongoose.Schema(
   {
-    type: { type: String, enum: INTEGRATION_TYPES, required: true },
+    type: { type: String, enum: STORED_TYPES, required: true },
     name: { type: String, required: true, trim: true, maxlength: 120 },
     description: { type: String, trim: true, maxlength: 500 },
     isActive: { type: Boolean, default: true },

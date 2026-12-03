@@ -12,7 +12,7 @@ import { readOAuthState, completeMetaConnect } from '../utils/metaConnect.js';
 
 /* PUBLIC receivers for lead-platform integrations. Mounted outside the auth and tenant wall:
  * Google's and Meta's servers, and an agency's landing page or chatbot, call these with no
- * account. The integration token in the URL (or X-Api-Key header) is the credential. Each
+ * account. The integration token in the URL is the credential. Each
  * handler resolves the integration globally, then does everything else inside its tenant. */
 
 const TOKEN_RX = /^[a-f0-9]{48}$/i;
@@ -214,64 +214,4 @@ export const metaOAuthCallback = asyncHandler(async (req, res) => {
     await Integration.record(integration._id, { kind: 'error', message: clip(e.message, 300) }).catch(() => {});
     return back({ meta: 'error', message: clip(e.message, 300) });
   }
-});
-
-/* ── Custom API ──────────────────────────────────────────────────────────────
- * POST /public/integrations/api/:token   or   POST /public/integrations/api  + X-Api-Key.
- * JSON or form-encoded. Documented on the integration's page in the CRM. */
-const API_KNOWN = new Set([
-  'name', 'fullName', 'guestName', 'phone', 'mobile', 'email', 'city', 'location', 'destination',
-  'startDate', 'travelDate', 'nights', 'adults', 'pax', 'children', 'message', 'comments', 'notes',
-  'source', 'channel', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'leadId', 'externalId', 'formName',
-]);
-
-export const apiLead = asyncHandler(async (req, res) => {
-  const token = req.params.token || req.headers['x-api-key'];
-  const integration = await integrationFor(token, 'api');
-  if (!integration.isActive) throw ApiError.forbidden('This integration is paused');
-  const b = req.body || {};
-
-  const extra = {};
-  for (const [k, v] of Object.entries(b).slice(0, 60)) {
-    if (!API_KNOWN.has(k) && v !== null && typeof v !== 'object') extra[k] = clip(v, 300);
-  }
-  const answers = Object.entries(b).slice(0, 60)
-    .filter(([k, v]) => !['leadId', 'externalId'].includes(k) && v !== null && v !== '' && typeof v !== 'object')
-    .map(([k, v]) => ({ label: pretty(k), value: clip(v, 1000) }));
-
-  return runWithTenant(integration.organization, async () => {
-    const result = await ingestAndRecord(integration, {
-      name: b.name || b.fullName || b.guestName,
-      phone: b.phone || b.mobile,
-      email: b.email,
-      city: b.city || b.location,
-      destination: b.destination,
-      startDate: b.startDate || b.travelDate,
-      nights: b.nights,
-      adults: b.adults || b.pax,
-      children: b.children,
-      message: b.message || b.comments || b.notes,
-      source: b.source,
-      channel: b.channel,
-      utmSource: b.utm_source,
-      utmMedium: b.utm_medium,
-      campaign: b.utm_campaign,
-      adName: b.utm_content,
-      formName: clip(b.formName, 120) || integration.name,
-      externalId: b.leadId || b.externalId,
-      extra,
-      answers,
-      raw: Object.fromEntries(Object.entries(b).slice(0, 60).map(([k, v]) => [k, typeof v === 'object' ? v : clip(v, 500)])),
-    }).catch((e) => {
-      if (e.status === 400) throw ApiError.badRequest(e.message);
-      throw e;
-    });
-    return res.status(result.kind === 'lead' ? 201 : 200).json({
-      success: true,
-      data: {
-        status: result.alreadyImported ? 'already_imported' : result.kind === 'lead' ? 'created' : 'merged',
-        queryNumber: result.query.queryNumber,
-      },
-    });
-  });
 });

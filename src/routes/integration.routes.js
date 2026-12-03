@@ -7,7 +7,7 @@ import {
   metaConnectUrl, metaRefresh, metaTogglePage, metaSync,
 } from '../controllers/integration.controller.js';
 import {
-  googleLead, metaVerify, metaLead, metaOAuthCallback, apiLead,
+  googleLead, metaVerify, metaLead, metaOAuthCallback,
 } from '../controllers/integrationIngest.controller.js';
 
 // Settings: Leads › Integrations. Mounted inside the tenant wall behind the `leads` module.
@@ -45,5 +45,3 @@ integrationIngestRoutes.get('/integrations/meta-oauth/callback', limit(60), meta
 integrationIngestRoutes.get('/integrations/meta/:token', limit(120), metaVerify);
 integrationIngestRoutes.post('/integrations/meta/:token', limit(300), metaLead);
 // A landing page in a visitor's browser: tighter, like the website form.
-integrationIngestRoutes.post('/integrations/api/:token', limit(30), apiLead);
-integrationIngestRoutes.post('/integrations/api', limit(30), apiLead);
