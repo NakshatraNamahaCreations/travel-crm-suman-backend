@@ -343,7 +343,7 @@ export function quotationModernHtml(q, org = null) {
   const closingPage = `
     ${on('contact') ? `<div class="close">
       <div class="close-brand">
-        ${info.logo ? `<img src="${esc(info.logo)}" alt="">` : `<div class="cv-logo-word dark">${esc(info.name)}</div>`}
+        ${info.logo ? `<img src="${esc(info.logo)}" alt="">` : ''}
         <h2>${esc(info.name)}</h2>
         ${info.addressLines.length ? `<p class="close-addr">${info.addressLines.map(esc).join('<br>')}</p>` : ''}
       </div>
@@ -362,15 +362,30 @@ export function quotationModernHtml(q, org = null) {
 
   /* ------------------------------- assemble ------------------------------- */
   const onBand = readableOn(theme.colors.primary);
+  // Related short parts share a sheet: one part per sheet left pages like Inclusions and the
+  // closing note almost empty. A sheet grows onto the next page when its content is long.
+  // 'compact' runs everything after the cover on as one flowing sheet.
+  const parts = {
+    stay: [
+      on('hotels') && hotelBlocks ? `${band('Hotels / Accommodations')}${hotelBlocks}` : '',
+      transportPage || '',
+      on('inclusions') ? incExcPage : '',
+    ].filter(Boolean).join('<div class="gap"></div>'),
+    days: on('itinerary') && itineraryPage ? itineraryPage : '',
+    close: [
+      on('terms') && termsHtml ? termsHtml : '',
+      on('contact') || (on('whyUs') && info.whyUs.length) ? closingPage : '',
+    ].filter(Boolean).join('<div class="gap"></div>'),
+  };
+  const compact = org?.quotation?.flow === 'compact';
   const pages = [
     page(info, coverPage, { cover: true }),
-    page(info, summaryPage),
-    on('hotels') && hotelBlocks ? page(info, `${band('Hotels / Accommodations')}${hotelBlocks}`) : '',
-    transportPage ? page(info, transportPage) : '',
-    on('inclusions') ? page(info, incExcPage) : '',
-    on('itinerary') && itineraryPage ? page(info, itineraryPage) : '',
-    on('terms') && termsHtml ? page(info, termsHtml) : '',
-    on('contact') || (on('whyUs') && info.whyUs.length) ? page(info, closingPage) : '',
+    ...(compact
+      ? [page(info, [summaryPage, parts.stay, parts.days, parts.close].filter(Boolean).join('<div class="gap"></div>'))]
+      // Pages: summary; where they stay; the day plan with the closing note (the closing
+      // note alone used to leave a near-empty last page).
+      : [page(info, summaryPage), parts.stay && page(info, parts.stay),
+        (parts.days || parts.close) && page(info, [parts.days, parts.close].filter(Boolean).join('<div class="gap"></div>'))]),
   ].filter(Boolean).join('');
 
   return `<!doctype html><html><head><meta charset="utf-8">
@@ -516,5 +531,9 @@ h3{margin:0 0 5px;color:var(--q-primary);font-size:14.5px}
 
 @page{size:A4;margin:0}
 @media print{.sheet{margin:0;box-shadow:none}}
+.band{break-after:avoid;page-break-after:avoid}
+.gap{height:18px}
+/* On screen (the Layout preview) the sheets sit apart on a grey desk, as pages do. */
+@media screen{html{background:#d9dee5}body{background:#d9dee5;padding:14px 0}.sheet{margin:0 auto 22px;box-shadow:0 2px 10px rgba(15,23,42,.18)}}
 </style></head><body>${pages}</body></html>`;
 }

@@ -1057,6 +1057,17 @@ export function quotationHtml(q, org = null) {
      page, leaving a large blank gap above it. Letting it split keeps content
      flowing continuously; individual rows inside (.tlrow) still avoid splits. */
   .dayblk { margin-bottom: 14px; border: 1px solid #e2e9f0; border-radius: 12px; overflow: hidden; background: #fff; font-family: Arial, 'Helvetica Neue', sans-serif; }
+  /* A day heading must never sit alone at the foot of a page with its day on the next. */
+  .dwhead { break-after: avoid; page-break-after: avoid; }
+  .page.flow { margin-top: 12px; }
+  /* On screen (the Layout preview) each part sits on its own white sheet with a gap between,
+     the way the printed pages are separated. Print is unaffected. */
+  @media screen {
+    html, body { background: #d9dee5; }
+    body { padding: 14px; }
+    .page { background: #fff; padding: 12mm; box-shadow: 0 2px 10px rgba(15,23,42,0.18); margin: 0 auto 22px; }
+    .page.flow { margin-top: 0; }
+  }
   .dwhead { display: flex; align-items: center; gap: 13px; background: var(--blue); border-bottom: 1px solid #e8eef5; padding: 8px 16px 8px 8px; }
   .daytab { background: var(--deep); color: #fff; font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; padding: 6px 17px; border-radius: 8px; white-space: nowrap; }
   .daycity { color: #fff; font-weight: 800; font-size: 15.5px; text-transform: uppercase; letter-spacing: 0.05em; }
@@ -1377,7 +1388,8 @@ ${optActs ? `<div class="page pb">
 </div>` : ''}
 
 <!-- ===== PAGE 3 — Additional Info / Payment ===== -->
-<div class="page pb">
+<!-- Runs on after the itinerary: forcing a new page here left most of a page blank. -->
+<div class="page flow">
   ${on('inclusions') && (inclusions.length || exclusions.length) ? `<div class="ai-banner">Additional Information</div>
   <div class="ai3col">
     ${aiCard('Inclusions', 'green', inclusions)}
@@ -1415,7 +1427,7 @@ ${optActs ? `<div class="page pb">
 </div>
 
 <!-- ===== PAGE 4 — Company info + Terms & Conditions ===== -->
-${(on('contact') || (on('terms') && tcSectionsHtml)) ? `<div class="page pb">
+${(on('contact') || (on('terms') && tcSectionsHtml)) ? `<div class="page flow">
   ${on('contact') ? `<div class="secban"><span class="sbic">&#127970;</span> Company &amp; Contact Information</div>
   <div class="cocard2">
     <div class="co-brand">
@@ -1451,7 +1463,7 @@ ${(on('contact') || (on('terms') && tcSectionsHtml)) ? `<div class="page pb">
 ${on('whyUs') ? whyUsPage : ''}
 
 <!-- ===== PAGE 6 — More reviews + closing ===== -->
-<div class="page">
+<div class="page flow">
   ${on('whyUs') ? whyUsInline : ''}
   ${on('whyUs') && (reviewRow || reviewRows) ? `<div class="band">An Experience that you will Never Forget:</div>` : ''}
   ${on('whyUs') && reviewRow ? `<div class="rrow">${reviewRow}</div>` : ''}
