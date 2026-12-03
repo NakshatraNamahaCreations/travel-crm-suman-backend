@@ -29,6 +29,28 @@ export function findChrome() {
   return null;
 }
 
+/**
+ * The browser to render with: a Chrome installed on the machine if there is one, else the
+ * self-contained Chromium shipped in the @sparticuz/chromium npm package (Linux x64), so PDFs
+ * work on a fresh server without anyone installing Chrome. Null when neither is usable;
+ * `bundledError` then says why the bundled one was not.
+ */
+export let bundledError = null;
+export async function resolveChrome() {
+  const system = findChrome();
+  if (system) return { executablePath: system, args: [], source: 'system' };
+  if (process.platform !== 'linux') { bundledError = 'bundled Chromium only runs on Linux'; return null; }
+  try {
+    const { default: chromium } = await import('@sparticuz/chromium');
+    const executablePath = await chromium.executablePath();
+    bundledError = null;
+    return { executablePath, args: chromium.args, source: 'bundled' };
+  } catch (err) {
+    bundledError = err.message;
+    return null;
+  }
+}
+
 /* ---------- image inlining with memory + disk cache ----------
    External images (Unsplash, hotel photos) dominated render time because a
    throwaway browser re-downloaded them on every request. We fetch them once
@@ -232,19 +254,23 @@ async function getBrowser() {
     } catch { /* relaunch below */ }
     browserPromise = null;
   }
-  const executablePath = findChrome();
-  if (!executablePath) {
+  const chrome = await resolveChrome();
+  if (!chrome) {
     throw new Error(
       'No Chrome/Chromium found for PDF rendering. Install it on the server '
       + '(e.g. `apt-get install -y chromium` or `chromium-browser`) and set '
       + 'CHROME_PATH in server/.env to its full path. Looked in: '
       + CANDIDATES.join(', ')
+      + (bundledError ? `. Bundled Chromium: ${bundledError}` : '')
     );
   }
+  const { executablePath } = chrome;
   browserPromise = puppeteer.launch({
     executablePath,
-    headless: true,
+    // The bundled build is Chromium's headless shell.
+    headless: chrome.source === 'bundled' ? 'shell' : true,
     args: [
+      ...chrome.args,
       '--no-sandbox',
       '--disable-setuid-sandbox',
       // /dev/shm is commonly 64MB on a VPS/container — Chrome crashes without this.

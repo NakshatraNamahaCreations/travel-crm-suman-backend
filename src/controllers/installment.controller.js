@@ -353,7 +353,7 @@ export const undoPayment = asyncHandler(async (req, res) => {
 
 // Builds the payment receipt PDF for a paid instalment. Shared by the
 // authenticated route below and the public (tokenised) share link.
-export async function buildReceiptPdf(id, orgId) {
+export async function buildReceiptPdf(id, orgId, { htmlOnly = false } = {}) {
   const inst = await Installment.findById(id)
     .populate('payment', 'mode')
     .populate('query', 'queryNumber pax');
@@ -374,12 +374,20 @@ export async function buildReceiptPdf(id, orgId) {
     : '';
 
   const html = paymentReceiptHtml(inst.toObject(), { org: org?.toObject(), mode: inst.payment?.mode || '', pax, totals });
+  const filename = `PaymentReceipt-${inst.installmentNumber}.pdf`;
+  if (htmlOnly) return { html, filename };
   const pdf = await htmlToPdf(html);
-  return { pdf, filename: `PaymentReceipt-${inst.installmentNumber}.pdf` };
+  return { pdf, filename };
 }
 
 // GET /api/installments/:id/receipt — payment receipt PDF for a paid instalment
+// `?format=html` returns the document itself (the browser prints it when no PDF can be made).
 export const receiptPdf = asyncHandler(async (req, res) => {
+  if (req.query.format === 'html') {
+    const { html } = await buildReceiptPdf(req.params.id, req.organizationId, { htmlOnly: true });
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(html);
+  }
   const { pdf, filename } = await buildReceiptPdf(req.params.id, req.organizationId);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="${filename}"`);

@@ -380,8 +380,54 @@ export async function loadFullQuote(id) {
 // as HTML, for the live preview beside the quote form. Nothing is saved: the draft is built in
 // memory from the form, priced by the same hook as a saved quote, and rendered by the same
 // template as the PDF.
+// A made-up quote for the template page's preview when the company has no quote yet.
+const SAMPLE_QUOTE = {
+  title: 'Sample Holiday Package',
+  nights: 3,
+  pax: { adults: 2, children: [] },
+  currency: 'INR',
+  pricingStrategy: 'overall',
+  selectedPackageIndex: 0,
+  inclusions: ['Daily breakfast', 'Airport transfers', 'Sightseeing as per itinerary'],
+  exclusions: ['Flights', 'Personal expenses'],
+  packages: [{
+    name: 'Deluxe Package',
+    hotels: [{ nights: [1, 2, 3], hotelName: 'Sample Beach Resort', mealPlan: 'CP', roomType: 'Deluxe Room', rooms: 1, ratePerNight: 12000 }],
+    transports: [], extras: [], flights: [], inclusions: [],
+    markupType: 'percent', markupValue: 10, taxName: 'GST', taxApplied: true, taxPercent: 5, taxOn: 'cost_markup', rounding: 1,
+  }],
+  guestName: 'Sample Guest',
+};
+
+// Template settings not saved yet (from the Quotation Template page) laid over the saved ones.
+function withTemplateDraft(org, draft) {
+  if (!draft || typeof draft !== 'object') return org;
+  return { ...(org || {}), quotation: { ...(org?.quotation || {}), ...draft } };
+}
+
+// POST /api/quotes/preview  { sample: true, template: {…} } — the Quotation Template page's
+// preview: the company's latest quote (or a sample one) rendered with the template settings
+// on screen, saved or not.
+async function previewTemplate(req, res, body) {
+  const latest = await Quote.findOne({}).sort({ createdAt: -1 }).select('_id').lean();
+  let quote;
+  if (latest) {
+    quote = await loadFullQuote(latest._id);
+  } else {
+    const start = new Date(); start.setDate(start.getDate() + 30);
+    quote = new Quote({ ...SAMPLE_QUOTE, startDate: start, createdBy: req.user._id });
+    await quote.validate().catch(() => {});
+    await withDefaultInclusions(quote);
+  }
+  const org = await OrgProfile.getFor(req.organizationId).catch(() => null);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  return res.send(renderQuotation(quote.toObject(), withTemplateDraft(org?.toObject(), body.template)));
+}
+
 export const previewQuote = asyncHandler(async (req, res) => {
   const body = req.body || {};
+  if (body.sample) return previewTemplate(req, res, body);
   const query = body.query ? await Query.findById(body.query).select('startDate nights pax currency').lean() : null;
   const draft = new Quote({
     ...body,

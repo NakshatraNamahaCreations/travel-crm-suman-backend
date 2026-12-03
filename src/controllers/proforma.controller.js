@@ -48,7 +48,12 @@ export const proformaPdf = asyncHandler(async (req, res) => {
   const doc = await ProformaInvoice.findById(req.params.id).populate(POPULATE);
   if (!doc) throw ApiError.notFound('Proforma invoice not found');
   const org = await OrgProfile.getFor(req.organizationId).catch(() => null);
-  const pdf = await htmlToPdf(proformaHtml(doc.toObject(), org?.toObject()));
+  const html = proformaHtml(doc.toObject(), org?.toObject());
+  if (req.query.format === 'html') {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(html);
+  }
+  const pdf = await htmlToPdf(html);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="ProformaInvoice-${doc.invoiceNumber}.pdf"`);
   return res.send(pdf);

@@ -66,16 +66,25 @@ export const deleteGstInvoice = asyncHandler(async (req, res) => {
 
 // Builds the GST invoice PDF. Shared by the authenticated route below and
 // the public (tokenised) share link.
-export async function buildGstInvoicePdf(id, orgId) {
+export async function buildGstInvoicePdf(id, orgId, { htmlOnly = false } = {}) {
   const doc = await GstInvoice.findById(id).populate(POPULATE);
   if (!doc) throw ApiError.notFound('GST invoice not found');
   const org = await OrgProfile.getFor(orgId).catch(() => null);
-  const pdf = await htmlToPdf(gstInvoiceHtml(doc.toObject(), org?.toObject()));
-  return { pdf, filename: `GSTInvoice-${doc.invoiceNumber}.pdf` };
+  const html = gstInvoiceHtml(doc.toObject(), org?.toObject());
+  const filename = `GSTInvoice-${doc.invoiceNumber}.pdf`;
+  if (htmlOnly) return { html, filename };
+  const pdf = await htmlToPdf(html);
+  return { pdf, filename };
 }
 
 // GET /api/gst-invoices/:id/pdf — server-rendered PDF (inline)
+// `?format=html` returns the document itself (the browser prints it when no PDF can be made).
 export const gstInvoicePdf = asyncHandler(async (req, res) => {
+  if (req.query.format === 'html') {
+    const { html } = await buildGstInvoicePdf(req.params.id, req.organizationId, { htmlOnly: true });
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(html);
+  }
   const { pdf, filename } = await buildGstInvoicePdf(req.params.id, req.organizationId);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
