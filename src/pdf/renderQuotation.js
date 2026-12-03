@@ -15,6 +15,7 @@ import { quotationModernHtml } from './quotationModernHtml.js';
 import { quotationPremiumHtml } from './quotationPremiumHtml.js';
 import { quotationLuxuryHtml } from './quotationLuxuryHtml.js';
 import { pickTemplate, tripOf } from '../utils/quotationTheme.js';
+import { applyDocumentStyle, withHotelNames } from './quotationOptions.js';
 
 export const QUOTATION_TEMPLATES = [
   {
@@ -63,5 +64,6 @@ export function quotationLayoutFor(quote, org = null) {
 
 /** @param {object} quote plain quote object  @param {object|null} org plain OrgProfile */
 export function renderQuotation(quote, org = null) {
-  return RENDERERS[quotationLayoutFor(quote, org).key](quote, org);
+  const q = withHotelNames(quote);
+  return applyDocumentStyle(RENDERERS[quotationLayoutFor(q, org).key](q, org), org);
 }

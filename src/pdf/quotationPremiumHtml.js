@@ -16,6 +16,7 @@
 
 import { resolveQuotationTheme, themeCss, readableOn, shade } from '../utils/quotationTheme.js';
 import { orgIdentity, orgBank } from './orgIdentity.js';
+import { sectionOn } from './quotationOptions.js';
 
 /* ------------------------------ small helpers ------------------------------ */
 
@@ -62,6 +63,8 @@ export function quotationPremiumHtml(q, org = null) {
   const id = orgIdentity(org);
   const bank = orgBank(org);
   const cfg = org?.quotation || {};
+  // Sections the company switched off under Quotation Template › Sections & style.
+  const on = (key) => sectionOn(org, key);
   const pkg = (q.packages || [])[q.selectedPackageIndex || 0] || {};
   const guest = q.query?.guest || {};
 
@@ -154,7 +157,7 @@ export function quotationPremiumHtml(q, org = null) {
   const priceBlock = total <= 0 ? '' : `
   <div class="price">
     <table class="price-t">
-      ${priceRows}
+      ${on('priceBreakdown') ? priceRows : ''}
       <tr class="tot"><td>Total payable</td><td class="n">${inr(total)}</td></tr>
     </table>
     ${perPerson ? `<div class="price-pp">Works out to <b>${inr(perPerson)}</b> per person for ${pax} travell${pax === 1 ? 'er' : 'ers'}.</div>` : ''}
@@ -565,13 +568,13 @@ h1, h2, h3 { font-family: 'Fraunces', Georgia, serif; font-weight: 600; line-hei
 ${coverBlock}
 <main class="doc">
 ${glanceBlock}
-${stayBlock}
-${itineraryBlock}
-${incBlock}
-${payBlock}
-${whyBlock}
-${termsBlock}
-${closing}
+${on('hotels') ? stayBlock : ''}
+${on('itinerary') ? itineraryBlock : ''}
+${on('inclusions') ? incBlock : ''}
+${on('payment') ? payBlock : ''}
+${on('whyUs') ? whyBlock : ''}
+${on('terms') ? termsBlock : ''}
+${on('contact') ? closing : ''}
 </main>
 </body></html>`;
 }

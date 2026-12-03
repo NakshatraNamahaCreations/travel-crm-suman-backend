@@ -225,9 +225,16 @@ async function fetchCachedText(url, headers = {}) {
   }
 }
 
+// Every Google Fonts stylesheet in the document: a layout's own, plus the company's chosen
+// font when it has set one (quotationOptions.applyDocumentStyle).
 async function inlineFonts(html) {
-  const m = html.match(/<link href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)" rel="stylesheet"\/?>/);
-  if (!m) return html;
+  const links = [...html.matchAll(/<link href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)" rel="stylesheet"\/?>/g)];
+  let out = html;
+  for (const m of links) out = await inlineFontLink(out, m);
+  return out;
+}
+
+async function inlineFontLink(html, m) {
   // Chrome UA so Google serves woff2 @font-face rules.
   const css = await fetchCachedText(m[1], { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36' });
   if (!css) return html;

@@ -20,6 +20,7 @@
 
 import { resolveQuotationTheme, themeCss, readableOn, shade } from '../utils/quotationTheme.js';
 import { orgIdentity, orgBank } from './orgIdentity.js';
+import { sectionOn } from './quotationOptions.js';
 
 /* ------------------------------ small helpers ------------------------------ */
 
@@ -44,6 +45,8 @@ const dayWord = (n) => WORDS[n] || String(n);
 /* ------------------------------- the document ------------------------------ */
 
 export function quotationLuxuryHtml(q, org = null) {
+  // Sections the company switched off under Quotation Template › Sections & style.
+  const on = (key) => sectionOn(org, key);
   const id = orgIdentity(org);
   const bank = orgBank(org);
   const cfg = org?.quotation || {};
@@ -478,14 +481,14 @@ h1, h2, h3, .serif { font-family: 'Cormorant Garamond', Garamond, Georgia, serif
 ${coverBlock}
 <main class="doc">
 ${openingBlock}
-${stayBlock}
-${itineraryBlock}
+${on('hotels') ? stayBlock : ''}
+${on('itinerary') ? itineraryBlock : ''}
 ${priceBlock}
-${incBlock}
-${whyBlock}
-${payBlock}
-${termsBlock}
-${closing}
+${on('inclusions') ? incBlock : ''}
+${on('whyUs') ? whyBlock : ''}
+${on('payment') ? payBlock : ''}
+${on('terms') ? termsBlock : ''}
+${on('contact') ? closing : ''}
 </main>
 </body></html>`;
 }

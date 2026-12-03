@@ -112,6 +112,23 @@ const orgProfileSchema = new mongoose.Schema(
       // because an organization already sending the classic one must not have its documents
       // change shape underneath it.
       template: { type: String, enum: QUOTATION_TEMPLATES.map((t) => t.key), default: 'classic' },
+      // Sections the company has switched off (see pdf/quotationOptions.js). A key that is
+      // missing or true prints; only an explicit false hides the section.
+      sections: {
+        hotels: Boolean,
+        priceBreakdown: Boolean,
+        itinerary: Boolean,
+        inclusions: Boolean,
+        payment: Boolean,
+        terms: Boolean,
+        whyUs: Boolean,
+        contact: Boolean,
+      },
+      // Document font (QUOTATION_FONTS key); unset or 'default' keeps the layout's own.
+      font: { type: String, trim: true },
+      // 'pages': each part starts a new page (the layouts' own behaviour). 'compact': parts
+      // run on, for fewer pages.
+      flow: { type: String, enum: ['pages', 'compact', '', null] },
       // Printed under the destination name on the cover: "Where Every Moment Feels Like Magic".
       tagline: { type: String, trim: true },
       // Closing page selling points. Rendered as bullets by the modern layout.

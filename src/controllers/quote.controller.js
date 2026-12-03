@@ -423,9 +423,20 @@ async function previewTemplate(req, res, body) {
     await withDefaultInclusions(quote);
   }
   const org = await OrgProfile.getFor(req.organizationId).catch(() => null);
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return sendPreview(req, res, renderQuotation(quote.toObject(), withTemplateDraft(org?.toObject(), body.template)));
+}
+
+// The preview as HTML (default) or, with ?format=pdf, as the real PDF: the same pages, page
+// breaks and all, that the guest receives.
+async function sendPreview(req, res, html) {
   res.setHeader('Cache-Control', 'no-store');
-  return res.send(renderQuotation(quote.toObject(), withTemplateDraft(org?.toObject(), body.template)));
+  if (req.query.format === 'pdf') {
+    const pdf = await htmlToPdf(html);
+    res.setHeader('Content-Type', 'application/pdf');
+    return res.send(pdf);
+  }
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.send(html);
 }
 
 export const previewQuote = asyncHandler(async (req, res) => {
@@ -446,9 +457,7 @@ export const previewQuote = asyncHandler(async (req, res) => {
   await Quote.populate(draft, DOCUMENT_POPULATE);
   await withDefaultInclusions(draft);
   const org = await OrgProfile.getFor(req.organizationId).catch(() => null);
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  return res.send(renderQuotation(draft.toObject(), org?.toObject()));
+  return sendPreview(req, res, renderQuotation(draft.toObject(), org?.toObject()));
 });
 
 async function withDefaultInclusions(quote) {

@@ -14,6 +14,7 @@
  */
 
 import { resolveQuotationTheme, themeCss, readableOn } from '../utils/quotationTheme.js';
+import { sectionOn } from './quotationOptions.js';
 
 /* ------------------------------ small helpers ------------------------------ */
 
@@ -101,6 +102,8 @@ function orgInfo(org) {
 /* ------------------------------- the document ------------------------------ */
 
 export function quotationModernHtml(q, org = null) {
+  // Sections the company switched off under Quotation Template › Sections & style.
+  const on = (key) => sectionOn(org, key);
   const pkg = (q.packages || [])[q.selectedPackageIndex || 0] || {};
   const hotels = (pkg.hotels || []);
   const primary = hotels.filter((h) => !h.isAlternative);
@@ -336,8 +339,9 @@ export function quotationModernHtml(q, org = null) {
       </div>`).join('')}` : '';
 
   /* --------------------------- 8. closing page ---------------------------- */
+  // The contact block and the why-us list can each be switched off on their own.
   const closingPage = `
-    <div class="close">
+    ${on('contact') ? `<div class="close">
       <div class="close-brand">
         ${info.logo ? `<img src="${esc(info.logo)}" alt="">` : `<div class="cv-logo-word dark">${esc(info.name)}</div>`}
         <h2>${esc(info.name)}</h2>
@@ -350,8 +354,8 @@ export function quotationModernHtml(q, org = null) {
         ${consultant.phone ? `<div>Call / WhatsApp: <b>${esc(consultant.phone)}</b></div>` : ''}
         ${consultant.email ? `<div>${esc(consultant.email)}</div>` : ''}
       </div>` : ''}
-    </div>
-    ${info.whyUs.length ? `
+    </div>` : ''}
+    ${on('whyUs') && info.whyUs.length ? `
       ${band(`Why Choose ${info.name}?`)}
       <ul class="bullets why">${info.whyUs.map((w) => `<li>${w.title ? `<b>${esc(w.title)}:</b> ` : ''}${esc(w.text || '')}</li>`).join('')}</ul>` : ''}
     <p class="signoff">Warm regards,<br><b>${esc(info.name)}</b></p>`;
@@ -361,12 +365,12 @@ export function quotationModernHtml(q, org = null) {
   const pages = [
     page(info, coverPage, { cover: true }),
     page(info, summaryPage),
-    hotelBlocks ? page(info, `${band('Hotels / Accommodations')}${hotelBlocks}`) : '',
+    on('hotels') && hotelBlocks ? page(info, `${band('Hotels / Accommodations')}${hotelBlocks}`) : '',
     transportPage ? page(info, transportPage) : '',
-    page(info, incExcPage),
-    itineraryPage ? page(info, itineraryPage) : '',
-    termsHtml ? page(info, termsHtml) : '',
-    page(info, closingPage),
+    on('inclusions') ? page(info, incExcPage) : '',
+    on('itinerary') && itineraryPage ? page(info, itineraryPage) : '',
+    on('terms') && termsHtml ? page(info, termsHtml) : '',
+    on('contact') || (on('whyUs') && info.whyUs.length) ? page(info, closingPage) : '',
   ].filter(Boolean).join('');
 
   return `<!doctype html><html><head><meta charset="utf-8">

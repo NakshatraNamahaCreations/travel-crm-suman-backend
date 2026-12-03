@@ -7,6 +7,7 @@ import { orgIdentity, orgBank } from './orgIdentity.js';
 // setting: nothing here identifies a company.
 const DEFAULT_ADVANCE_PERCENT = 50;
 import { quotationCoverIcon } from './quotationCoverIcons.js';
+import { sectionOn } from './quotationOptions.js';
 import { resolveQuotationTheme, themeCss } from '../utils/quotationTheme.js';
 
 // Local files under server/src/assets embedded as data URIs (badges, logos...).
@@ -139,6 +140,8 @@ export function quotationHtml(q, org = null) {
       </div>`;
   const bank = orgBank(org);
   const LETTERHEAD = letterhead(brandHtml, id);
+  // Sections the company switched off under Quotation Template › Sections & style.
+  const on = (key) => sectionOn(org, key);
   const logoIcon = orgLogo ? `<img class="logoimg" src="${orgLogo}"/>` : '<div class="logo">&#129517;</div>';
   const qlogoIcon = orgLogo ? `<img class="logoimg lg" src="${orgLogo}"/>` : '<div class="qlogo">&#129517;</div>';
   const pkg = (q.packages || [])[q.selectedPackageIndex || 0] || {};
@@ -663,10 +666,10 @@ export function quotationHtml(q, org = null) {
         <span class="daycity">${esc(cityOfDay(n))}</span>
         ${date ? `<span class="dayhr"></span><span class="daydate">&#128197;&nbsp; ${fmtDateWD(date)}</span>` : ''}
       </div>
-      <div class="tlwrap">${hotelRows}${ferryRows}${otherRows}${lineRow}</div>
+      <div class="tlwrap">${on('hotels') ? hotelRows : ''}${ferryRows}${otherRows}${lineRow}</div>
       ${sight ? `<div class="tlextra">${sight}</div>` : ''}
     </div>`;
-  }).join('') || '<p class="muted">No day-wise itinerary added.</p>';
+  }).join('');
 
   // ---- Optional activities (poster-style card grid) ----
   const optActs = [].map((a) => {
@@ -788,7 +791,16 @@ export function quotationHtml(q, org = null) {
   body { font-family: 'Plus Jakarta Sans', 'Helvetica Neue', Arial, sans-serif; color: var(--ink); font-size: 13px; background: #fff; -webkit-font-smoothing: antialiased; }
 
   /* ---- page wrapper: flex column so the blue bar pins to the bottom ---- */
-  .page { min-height: 272mm; display: flex; flex-direction: column; }
+  .page { display: flex; flex-direction: column; }
+  /* Only the cover fills its sheet; other parts end where their content ends, so a short
+     section no longer leaves most of a page blank under it. */
+  .page.cover-page { min-height: 272mm; }
+  .hero-plain { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 10mm 12mm; color: #fff;
+    background: radial-gradient(120% 90% at 20% 10%, rgba(255,255,255,0.16), transparent 60%), linear-gradient(135deg, var(--q-primary) 0%, var(--q-primary-dark, #08246d) 100%); }
+  .hero-plain .hp-eyebrow { font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase; opacity: 0.85; font-weight: 600; }
+  .hero-plain .hp-title { font-size: 40px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; margin-top: 8px; line-height: 1.05; }
+  .hero-plain .hp-sub { font-size: 13px; font-weight: 600; margin-top: 10px; opacity: 0.92; }
+  .hero-plain .hp-tag { margin-top: 14px; font-family: 'Dancing Script', 'Segoe Script', cursive; font-size: 20px; opacity: 0.95; }
   .pb { page-break-after: always; }
   .bottombar { margin-top: auto; height: 7px; background: linear-gradient(90deg, var(--blue-dark), var(--blue) 45%, #f6a83b); border-radius: 2px; }
   .grow { flex: 1; }
@@ -990,7 +1002,9 @@ export function quotationHtml(q, org = null) {
   /* ---- brochure cover: printable width, crisp HTML text over high-res artwork ---- */
   .cover-page.cover-static { margin-left: 0; margin-right: 0; width: 100%; padding: 0; }
   .cover-static .lh { min-height: 24mm; }
-  .cover-static .hero2 { height: 88mm; }
+  .cover-static .hero2 { height: auto; min-height: 88mm; flex: 1 1 auto; }
+  /* The banner grows into whatever the cover has to spare, so the page is filled by the
+     picture rather than by a blank gap above the footer. */
   .cover-static .cover-includes { min-height: 24mm; }
   .cover-static .coverband { margin-top: 3px; font-size: 15px; padding: 7px 12px; gap: 10px; background: linear-gradient(90deg, #08246d, #0b46ad); }
   .cover-static .cb-date { width: 24px; height: 26px; font-size: 13px; font-weight: 800; }
@@ -1232,7 +1246,13 @@ export function quotationHtml(q, org = null) {
     <img class="hero2-img" src="${esc(heroImg)}" alt=""/>
     <div class="hero2-shade"></div>
     ${heroOverlay}
-  </div>` : ''}
+  </div>` : `
+  <div class="hero2 hero-plain">
+    <div class="hp-eyebrow">A journey designed for ${esc([guest.salutation, guest.name].filter(Boolean).join(' ') || 'you')}</div>
+    <div class="hp-title">${esc(heroHeadline || pkg.name || 'Your Holiday')}</div>
+    <div class="hp-sub">${q.nights || 0} Nights &middot; ${(q.nights || 0) + 1} Days${pkg.name ? ` &middot; ${esc(pkg.name)}` : ''}</div>
+    ${id.tagline ? `<div class="hp-tag">${esc(id.tagline)}</div>` : ''}
+  </div>`}
   <div class="coverband"><span class="cb-date">${start ? new Date(start).getDate() : '&mdash;'}</span><span>${q.nights} Nights ${(q.nights || 0) + 1} Days ${esc(pkg.name || 'Package')}${coverDestLine ? ` Tour to ${esc(coverDestLine)}` : ''}</span></div>
   ${destItems.length ? `<div class="destcov">
     <div class="dc-head">${quotationCoverIcon('pin')} Destination Covered</div>
@@ -1297,9 +1317,9 @@ export function quotationHtml(q, org = null) {
     </div>
   </div>` : ''}
 
-  ${hotelOptionCards}
+  ${on('hotels') ? hotelOptionCards : ''}
 
-  <div class="seccard">
+  ${on('priceBreakdown') ? `<div class="seccard">
     <div class="sechead navy"><span class="shic">&#128181;</span><span class="shnum">3</span> ${pkg.name ? `${esc(pkg.name)} &mdash; ` : ''}Fare Summary</div>
     <table class="fare">
       <tr><td class="k"><span class="fic">&#129534;</span>Total Cost (without tax)</td><td class="v">${inr(taxable, 2)}</td></tr>
@@ -1311,7 +1331,14 @@ export function quotationHtml(q, org = null) {
       <tr><td class="k"><span class="fic">&#128202;</span>GST (${gstPct}%)</td><td class="v">${inr(p.tax, 2)}</td></tr>
       <tr class="final"><td class="k">Final Cost</td><td class="v">${inr(p.total, 2)}</td></tr>
     </table>
-  </div>
+  </div>` : `<div class="seccard">
+    <div class="sechead navy"><span class="shic">&#128181;</span> ${pkg.name ? `${esc(pkg.name)} &mdash; ` : ''}Package Price</div>
+    <table class="fare">
+      <tr><td class="k"><span class="fic">&#128101;</span>No. of Travellers</td><td class="v">${pax}${paxChildren ? ` &nbsp;(${paxAdults} Adult + ${paxChildren} Child)` : ''}</td></tr>
+      <tr><td class="k"><span class="fic">&#128100;</span>Price Per Person</td><td class="v">${inr(perPerson)}</td></tr>
+      <tr class="final"><td class="k">Total Package Price${p.tax ? ' (incl. taxes)' : ''}</td><td class="v">${inr(p.total, 2)}</td></tr>
+    </table>
+  </div>`}
 
   <div class="confirm">
     <div class="lab">Total Payable Amount to Confirm Booking:</div>
@@ -1320,15 +1347,15 @@ export function quotationHtml(q, org = null) {
 
   <div class="notebox">
     <div>Costing here is for your reference; the GST invoice is provided after tour completion. Misc Cost covers CNB, water sports or any additional requested service.</div>
-    <div><b>BOOKING TERMS:</b>&nbsp; ${esc(theme.bookingTerms)}</div>
+    ${theme.bookingTerms ? `<div><b>BOOKING TERMS:</b>&nbsp; ${esc(theme.bookingTerms)}</div>` : ''}
   </div>
   ${BOTTOMBAR}
 
   <!-- Itinerary continues in the same flow — no forced page break -->
-  ${introRows ? `<div class="band" style="margin-top:14px">Itinerary Introduction</div>
+  ${on('itinerary') && introRows ? `<div class="band" style="margin-top:14px">Itinerary Introduction</div>
   <div style="margin-bottom:16px">${introRows}</div>` : ''}
-  <div class="band">${q.nights}N${(q.nights || 0) + 1}D Day Wise Itinerary:</div>
-  <div class="grow">${vehicleSummary ? `<div class="notestrip vehstrip"><span class="ni"><span class="tlemoji">&#128663;</span></span><b>TRANSPORT</b><span class="nsdiv"></span><span>${vehicleSummary}</span></div>` : ''}${dayBlocks}
+  ${on('itinerary') && dayBlocks ? `<div class="band">${q.nights}N${(q.nights || 0) + 1}D Day Wise Itinerary:</div>` : ''}
+  <div class="grow">${on('itinerary') ? `${vehicleSummary ? `<div class="notestrip vehstrip"><span class="ni"><span class="tlemoji">&#128663;</span></span><b>TRANSPORT</b><span class="nsdiv"></span><span>${vehicleSummary}</span></div>` : ''}${dayBlocks}` : ''}
   
   ${extras ? `<div class="extra">
     <div class="el">EXTRA INCLUSIONS:</div>
@@ -1351,12 +1378,12 @@ ${optActs ? `<div class="page pb">
 
 <!-- ===== PAGE 3 — Additional Info / Payment ===== -->
 <div class="page pb">
-  <div class="ai-banner">Additional Information</div>
+  ${on('inclusions') && (inclusions.length || exclusions.length) ? `<div class="ai-banner">Additional Information</div>
   <div class="ai3col">
     ${aiCard('Inclusions', 'green', inclusions)}
     ${aiCard('Exclusions', 'red', exclusions)}
-  </div>
-  ${bank ? `<div class="payrow">
+  </div>` : ''}
+  ${on('payment') && bank ? `<div class="payrow">
     <div class="paycard">
       <div class="payh">Payment Information</div>
       <table class="paytbl">
@@ -1388,8 +1415,8 @@ ${optActs ? `<div class="page pb">
 </div>
 
 <!-- ===== PAGE 4 — Company info + Terms & Conditions ===== -->
-<div class="page pb">
-  <div class="secban"><span class="sbic">&#127970;</span> Company &amp; Contact Information</div>
+${(on('contact') || (on('terms') && tcSectionsHtml)) ? `<div class="page pb">
+  ${on('contact') ? `<div class="secban"><span class="sbic">&#127970;</span> Company &amp; Contact Information</div>
   <div class="cocard2">
     <div class="co-brand">
       ${logoIcon}
@@ -1412,23 +1439,23 @@ ${optActs ? `<div class="page pb">
     <span class="sup-ic">&#127911;</span>
     <div>For any support, changes or requests regarding this itinerary, please contact your assigned representative.
     ${id.email || id.phone ? `For any complaints or grievances, please contact us${id.email ? ` at <b>${esc(id.email)}</b>` : ''}${id.phone ? ` or call us at <b>${esc(id.phone)}</b>` : ''}.` : ''}</div>
-  </div>
+  </div>` : ''}
 
-  <div class="secban" style="margin-top:14px"><span class="sbic">&#128196;</span> Terms &amp; Conditions</div>
+  ${on('terms') && tcSectionsHtml ? `<div class="secban" style="margin-top:14px"><span class="sbic">&#128196;</span> Terms &amp; Conditions</div>
   <div class="tcintro2">${id.name ? `These terms and conditions apply to all services and bookings provided by ${esc(id.name)}.` : ''}</div>
-  ${tcSectionsHtml}
+  ${tcSectionsHtml}` : ''}
   ${BOTTOMBAR}
-</div>
+</div>` : ''}
 
 <!-- ===== PAGE 5 — Why Us (client review posters) — omitted when the tenant has none ===== -->
-${whyUsPage}
+${on('whyUs') ? whyUsPage : ''}
 
 <!-- ===== PAGE 6 — More reviews + closing ===== -->
 <div class="page">
-  ${whyUsInline}
-  <div class="band">An Experience that you will Never Forget:</div>
-  ${reviewRow ? `<div class="rrow">${reviewRow}</div>` : ''}
-  ${reviewRows ? `
+  ${on('whyUs') ? whyUsInline : ''}
+  ${on('whyUs') && (reviewRow || reviewRows) ? `<div class="band">An Experience that you will Never Forget:</div>` : ''}
+  ${on('whyUs') && reviewRow ? `<div class="rrow">${reviewRow}</div>` : ''}
+  ${on('whyUs') && reviewRows ? `
   <div class="readmore">
     <div class="rm-left">
       <h3>Read More Reviews:</h3>
@@ -1437,12 +1464,12 @@ ${whyUsPage}
     <div class="searchpill"><span><b style="color:#4285f4">G</b>&nbsp; ${esc(id.name)}</span><span>&#128269;</span></div>
   </div>` : ''}
   <div class="disclaimer">The information contained in this document and electronic transmission can be privileged, and not available for disclosure.${id.name ? ` All information contained is owned by ${esc(id.name)}.` : ''} Any unauthorized sharing and upload are prohibited.${id.websiteLabel ? ` Terms &amp; Conditions: ${esc(id.websiteLabel)}/terms-and-conditions` : ''}</div>
-  <div class="qcard">
+  ${orgLogo || id.tagline || socialIcons ? `<div class="qcard">
     ${qlogoIcon}
     ${id.tagline ? `<div class="qtag">${esc(id.tagline)}</div>` : ''}
     ${socialIcons ? `<div style="font-size:10px;color:#46566a;margin-top:14px;font-weight:700">Find us in the Social World:</div>
     <div class="socialrow">${socialIcons}</div>` : ''}
-  </div>
+  </div>` : ''}
   <div class="eod">End&nbsp;of&nbsp;Document</div>
   <div class="cpr">&copy; ${esc(id.name)}${id.websiteLabel ? ` &nbsp;&#124;&nbsp; ${esc(id.websiteLabel)}` : ''}</div>
 </div>

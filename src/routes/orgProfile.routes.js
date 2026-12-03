@@ -6,6 +6,7 @@ import { ok } from '../utils/apiResponse.js';
 import { ApiError } from '../utils/ApiError.js';
 import { uploadImage, uploadImageUnique, cloudinaryEnabled } from '../utils/cloudinary.js';
 import { DEFAULT_COLORS, COLOR_ROLES, cleanColor } from '../utils/quotationTheme.js';
+import { QUOTATION_SECTIONS, QUOTATION_FONTS } from '../pdf/quotationOptions.js';
 import { QUOTATION_TEMPLATES } from '../pdf/renderQuotation.js';
 import { checkGstin } from '../utils/gstin.js';
 
@@ -175,6 +176,21 @@ function cleanQuotation(input) {
   }
 
   if (input.bookingTerms !== undefined) out.bookingTerms = String(input.bookingTerms || '').trim().slice(0, 600) || undefined;
+
+  // Sections & style (pdf/quotationOptions.js).
+  if (input.sections !== undefined) {
+    if (input.sections === null || typeof input.sections !== 'object') throw ApiError.badRequest('Invalid section choices');
+    out.sections = Object.fromEntries(QUOTATION_SECTIONS.map(({ key }) => [key, input.sections[key] !== false]));
+  }
+  if (input.font !== undefined) {
+    const font = String(input.font || 'default');
+    if (!QUOTATION_FONTS.some((f) => f.key === font)) throw ApiError.badRequest('Unknown font: ' + font);
+    out.font = font;
+  }
+  if (input.flow !== undefined) {
+    if (!['pages', 'compact'].includes(input.flow)) throw ApiError.badRequest('Page flow must be pages or compact');
+    out.flow = input.flow;
+  }
   return out;
 }
 
@@ -198,6 +214,8 @@ router.get('/', asyncHandler(async (req, res) => ok(res, await OrgProfile.getFor
 router.get('/quotation-defaults', asyncHandler(async (req, res) => ok(res, {
   colors: DEFAULT_COLORS,
   templates: QUOTATION_TEMPLATES,
+  sections: QUOTATION_SECTIONS,
+  fonts: QUOTATION_FONTS.map(({ key, label }) => ({ key, label })),
   roles: COLOR_ROLES,
   // No starter text: the sections the static config held were one real agency's, and
   // another agency must not issue them under its own name. An empty list means the editor
