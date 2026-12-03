@@ -23,6 +23,7 @@
     "@sparticuz/chromium": "^131.0.1",
     "bcryptjs": "^2.4.3",
     "cloudinary": "^2.10.0",
+    "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",

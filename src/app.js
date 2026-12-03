@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
@@ -15,6 +16,10 @@ import { notFoundHandler, errorHandler } from './middleware/error.js';
 const app = express();
 
 app.use(helmet());
+// Gzip JSON and HTML. The server is far from most users, so smaller responses are the
+// cheapest speed-up there is: a trips list shrinks to roughly a fifth. PDFs and images are
+// already compressed and are skipped by the default filter.
+app.use(compression({ threshold: 1024 }));
 
 // Website lead ingest runs on each tenant's OWN site, whose origin this server cannot know in
 // advance — it is whatever domain the client's marketing site lives on. The token in the path
