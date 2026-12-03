@@ -1,4 +1,5 @@
-import { Organization } from '../models/Organization.js';
+import { Organization, RENEWAL_REMINDER_DAYS } from '../models/Organization.js';
+import { Plan } from '../models/Plan.js';
 import { SubscriptionPayment } from '../models/SubscriptionPayment.js';
 import { User } from '../models/User.js';
 import { Query } from '../models/Query.js';
@@ -249,19 +250,49 @@ export const statsFor = (map, orgId) => map.get(key(orgId)) || emptyStats();
 // GET /api/owner/overview — platform totals plus a client-wise rollup row for
 // every tenant company.
 export const platformOverview = asyncHandler(async (req, res) => {
-  const orgs = await Organization.find().sort('-createdAt');
-  const stats = await collectOrgStats();
+  const [orgs, stats, plans, admins] = await Promise.all([
+    Organization.find().sort('-createdAt'),
+    collectOrgStats(),
+    Plan.find().select('name price durationMonths').lean(),
+    // Who to chase for payment: each company's first admin.
+    User.find({ organization: { $ne: null }, role: 'admin' }).select('organization name email phone createdAt').sort('createdAt').setOptions({ skipTenant: true }).lean(),
+  ]);
+  const planById = new Map(plans.map((p) => [key(p._id), p]));
+  const adminByOrg = new Map();
+  for (const u of admins) if (!adminByOrg.has(key(u.organization))) adminByOrg.set(key(u.organization), u);
 
-  const companies = orgs.map((org) => ({
-    _id: org._id,
-    name: org.name,
-    slug: org.slug,
-    isActive: org.isActive,
-    createdAt: org.createdAt,
-    subscriptionStatus: org.subscriptionStatus(),
-    subscription: org.subscription,
-    ...statsFor(stats, org._id),
-  }));
+  // Subscription billing view of one company: how late it is and what it owes. The amount
+  // due is one renewal of its current plan (manual billing has no invoice to read it from).
+  const billingOf = (org) => {
+    const days = org.daysUntilExpiry();
+    const plan = planById.get(key(org.subscription?.plan));
+    const admin = adminByOrg.get(key(org._id));
+    return {
+      expiresAt: org.subscription?.expiresAt || null,
+      daysLeft: days,
+      daysOverdue: days != null && days < 0 ? -days : 0,
+      amountDue: plan ? round2(plan.price) : 0,
+      planMonths: plan?.durationMonths || null,
+      contact: admin ? { name: admin.name || '', email: admin.email || '', phone: admin.phone || '' } : null,
+    };
+  };
+
+  const companies = orgs.map((org) => {
+    const st = statsFor(stats, org._id);
+    return {
+      _id: org._id,
+      name: org.name,
+      slug: org.slug,
+      isActive: org.isActive,
+      createdAt: org.createdAt,
+      subscriptionStatus: org.subscriptionStatus(),
+      billing: billingOf(org),
+      ...st,
+      // The stats carry a 'subscription' block too (payments made); spreading it last used to
+      // replace the plan name and expiry, so the Plan and Expires columns always read blank.
+      subscription: { ...(org.subscription?.toObject?.() || org.subscription || {}), ...st.subscription },
+    };
+  });
 
   const sum = (pick) => round2(companies.reduce((a, c) => a + (Number(pick(c)) || 0), 0));
   const totals = {
@@ -283,6 +314,11 @@ export const platformOverview = asyncHandler(async (req, res) => {
     invoiceAmount: sum((c) => c.invoices.amount),
     gstCollected: sum((c) => c.invoices.tax),
     subscriptionRevenue: sum((c) => c.subscription.paidTotal),
+    // Unpaid renewals: active companies whose plan has lapsed, and those due inside the
+    // reminder window. Suspended companies are left out — they are already dealt with.
+    overdueAmount: sum((c) => (c.isActive && c.subscriptionStatus === 'expired' ? c.billing.amountDue : 0)),
+    dueSoonAmount: sum((c) => (c.isActive && c.subscriptionStatus === 'expiring' ? c.billing.amountDue : 0)),
+    reminderDays: RENEWAL_REMINDER_DAYS,
   };
 
   return ok(res, { totals, companies, generatedAt: new Date() });
