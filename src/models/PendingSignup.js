@@ -39,6 +39,9 @@ const pendingSignupSchema = new mongoose.Schema(
     // Set once the company exists, so a repeated webhook and a browser callback racing each
     // other cannot build the same company twice.
     organization: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization' },
+    // Set while one caller (browser callback or webhook) is building the company, so the other
+    // waits for it instead of building a second one. Cleared when the build ends.
+    completingAt: { type: Date },
     failureReason: { type: String, trim: true },
   },
   { timestamps: true }

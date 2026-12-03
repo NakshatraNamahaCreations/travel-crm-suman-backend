@@ -105,14 +105,58 @@ export const startSignup = asyncHandler(async (req, res) => {
   });
 });
 
+// How long one caller may hold the right to build a company before another may take over
+// (a server restart mid-build would otherwise leave the signup stuck forever).
+const CLAIM_TTL_MS = 2 * 60 * 1000;
+// How long the second caller waits for the first to finish before giving up.
+const WAIT_FOR_BUILD_MS = 45 * 1000;
+
 /**
  * Turn a paid attempt into a real company. Called from both the browser callback and the
- * webhook, and safe to call twice: the first one to finish stamps `organization` on the row,
- * and the second returns that same company instead of building another.
+ * webhook, which usually arrive within a second of each other. Only one of them builds the
+ * company: each first tries to claim the row, the winner builds, and the other waits for the
+ * winner to finish and returns that same company. Without the claim both tried to create it,
+ * the second hit the unique company name, and the browser showed an error even though the
+ * company had been created.
  */
 async function completeSignup(pending, paymentId) {
   if (pending.organization) return Organization.findById(pending.organization);
 
+  const claimed = await PendingSignup.findOneAndUpdate(
+    {
+      _id: pending._id,
+      organization: null,
+      $or: [{ completingAt: null }, { completingAt: { $lt: new Date(Date.now() - CLAIM_TTL_MS) } }],
+    },
+    { $set: { completingAt: new Date() } },
+    { new: true }
+  );
+  if (!claimed) return waitForCompany(pending._id);
+
+  try {
+    return await buildCompany(pending, paymentId);
+  } finally {
+    // Done or failed, the claim is released: on success `organization` now blocks any rebuild,
+    // on failure a retry (Razorpay re-sends the webhook) may try again.
+    await PendingSignup.updateOne({ _id: pending._id }, { $unset: { completingAt: 1 } }).catch(() => {});
+  }
+}
+
+/** The other caller is building this company right now: wait for it and return the result. */
+async function waitForCompany(pendingId) {
+  const until = Date.now() + WAIT_FOR_BUILD_MS;
+  while (Date.now() < until) {
+    const row = await PendingSignup.findById(pendingId).select('organization status failureReason').lean();
+    if (row?.organization) return Organization.findById(row.organization);
+    if (row?.status === 'failed') {
+      throw ApiError.badRequest(`Your payment was received but the company could not be set up: ${row.failureReason || 'unknown error'}. Please contact support.`);
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new ApiError(503, 'Your payment was received and your company is still being set up. Please sign in in a minute.');
+}
+
+async function buildCompany(pending, paymentId) {
   const plan = await Plan.findById(pending.plan);
   const months = plan?.durationMonths || 1;
   const expiresAt = new Date();
