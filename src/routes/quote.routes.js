@@ -16,6 +16,7 @@ import {
   shareWhatsApp,
   quoteSuggestions,
   cloneQuote,
+  previewQuote,
 } from '../controllers/quote.controller.js';
 import { protect, authorize, can } from '../middleware/auth.js';
 
@@ -26,6 +27,8 @@ router.get('/email-status', emailStatus);
 router.get('/whatsapp-status', whatsappStatus);
 router.get('/suggestions', quoteSuggestions);
 router.get('/', listQuotes);
+// Live preview of a quote being built — nothing is saved.
+router.post('/preview', previewQuote);
 router.post('/:id/clone', cloneQuote);
 router.get('/:id', getQuote);
 router.get('/:id/pdf', quotePdf);

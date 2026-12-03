@@ -357,17 +357,52 @@ async function notifyGuestOfQuoteStatus(quote, status, userId) {
   }
 }
 
+// Everything the quotation document prints besides the quote's own fields. Shared by the
+// saved-quote PDF and the live preview while a quote is being built, so the two match.
+const DOCUMENT_POPULATE = [
+  ...POPULATE,
+  { path: 'query', select: 'queryNumber guest destinations nights startDate pax', populate: { path: 'destinations', select: 'name' } },
+  { path: 'packages.hotels.hotel', select: 'name imageUrl detailsLink address notes stars' },
+  { path: 'packages.transports.service', select: 'startCity endCity imageUrl items.name items.description items.imageUrl' },
+  // ticketTypes.imageUrl matters: each ferry operator/class carries its own
+  // boat photo, which the itinerary prefers over the activity-level image.
+  { path: 'packages.activities.activity', select: 'name imageUrl details ticketTypes.name ticketTypes.details ticketTypes.imageUrl ticketTypes.forService' },
+];
+
 // Load a quote fully populated for the PDF / email.
 export async function loadFullQuote(id) {
-  const quote = await Quote.findById(id)
-    .populate(POPULATE)
-    .populate({ path: 'query', select: 'queryNumber guest destinations nights startDate pax', populate: { path: 'destinations', select: 'name' } })
-    .populate({ path: 'packages.hotels.hotel', select: 'name imageUrl detailsLink address notes stars' })
-    .populate({ path: 'packages.transports.service', select: 'startCity endCity imageUrl items.name items.description items.imageUrl' })
-    // ticketTypes.imageUrl matters: each ferry operator/class carries its own
-    // boat photo, which the itinerary prefers over the activity-level image.
-    .populate({ path: 'packages.activities.activity', select: 'name imageUrl details ticketTypes.name ticketTypes.details ticketTypes.imageUrl ticketTypes.forService' });
+  const quote = await Quote.findById(id).populate(DOCUMENT_POPULATE);
   if (!quote) throw ApiError.notFound('Quote not found');
+  return withDefaultInclusions(quote);
+}
+
+// POST /api/quotes/preview — the quotation document for a quote that is still being built,
+// as HTML, for the live preview beside the quote form. Nothing is saved: the draft is built in
+// memory from the form, priced by the same hook as a saved quote, and rendered by the same
+// template as the PDF.
+export const previewQuote = asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const query = body.query ? await Query.findById(body.query).select('startDate nights pax currency').lean() : null;
+  const draft = new Quote({
+    ...body,
+    createdBy: req.user._id,
+    startDate: body.startDate || query?.startDate,
+    nights: body.nights ?? query?.nights,
+    pax: body.pax || query?.pax,
+    currency: body.currency || query?.currency || 'INR',
+  });
+  // Runs the pricing hook. A half-built quote fails validation (no hotel picked yet, …) but is
+  // still worth previewing, so the error is ignored.
+  await draft.validate().catch(() => {});
+  await Quote.populate(draft, DOCUMENT_POPULATE);
+  await withDefaultInclusions(draft);
+  const org = await OrgProfile.getFor(req.organizationId).catch(() => null);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  return res.send(renderQuotation(draft.toObject(), org?.toObject()));
+});
+
+async function withDefaultInclusions(quote) {
   // Fill dynamic defaults from the Inclusions/Exclusions master when the quote
   // has no lists of its own (config defaults remain the last-resort fallback).
   if (!quote.inclusions?.length || !quote.exclusions?.length) {
