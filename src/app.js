@@ -36,6 +36,8 @@ app.use(
       cb(null, !origin || env.clientUrls.includes(origin));
     },
     credentials: true,
+    // The panel names downloaded files from this header.
+    exposedHeaders: ['Content-Disposition'],
   })
 );
 // 8mb: org-profile brand images travel as base64 data URIs in JSON.

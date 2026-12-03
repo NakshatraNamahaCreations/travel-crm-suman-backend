@@ -5,13 +5,14 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created } from '../utils/apiResponse.js';
 import { gstInvoiceHtml } from '../pdf/gstInvoiceHtml.js';
 import { htmlToPdf } from '../pdf/renderPdf.js';
+import { docFileName } from '../utils/docFileName.js';
 import { Query } from '../models/Query.js';
 import { autoSendTemplate } from '../utils/autoWhatsapp.js';
 import { logActivity } from './activity.controller.js';
 
 const POPULATE = [
   { path: 'createdBy', select: 'name' },
-  { path: 'query', select: 'queryNumber guest' },
+  { path: 'query', select: 'queryNumber referenceId guest' },
 ];
 
 // GET /api/gst-invoices?query=<id>&installment=<id>
@@ -71,7 +72,7 @@ export async function buildGstInvoicePdf(id, orgId, { htmlOnly = false } = {}) {
   if (!doc) throw ApiError.notFound('GST invoice not found');
   const org = await OrgProfile.getFor(orgId).catch(() => null);
   const html = gstInvoiceHtml(doc.toObject(), org?.toObject());
-  const filename = `GSTInvoice-${doc.invoiceNumber}.pdf`;
+  const filename = docFileName(doc.query, 'GST-Invoice', doc.invoiceNumber);
   if (htmlOnly) return { html, filename };
   const pdf = await htmlToPdf(html);
   return { pdf, filename };
@@ -81,8 +82,9 @@ export async function buildGstInvoicePdf(id, orgId, { htmlOnly = false } = {}) {
 // `?format=html` returns the document itself (the browser prints it when no PDF can be made).
 export const gstInvoicePdf = asyncHandler(async (req, res) => {
   if (req.query.format === 'html') {
-    const { html } = await buildGstInvoicePdf(req.params.id, req.organizationId, { htmlOnly: true });
+    const { html, filename } = await buildGstInvoicePdf(req.params.id, req.organizationId, { htmlOnly: true });
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
     return res.send(html);
   }
   const { pdf, filename } = await buildGstInvoicePdf(req.params.id, req.organizationId);

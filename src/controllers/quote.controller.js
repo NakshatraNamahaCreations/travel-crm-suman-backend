@@ -25,6 +25,7 @@ import { orgIdentity } from '../pdf/orgIdentity.js';
 import { logActivity } from './activity.controller.js';
 import { syncBookingFromQuote } from '../utils/bookingSync.js';
 import { resyncServiceBookings } from './serviceBooking.controller.js';
+import { docFileName } from '../utils/docFileName.js';
 
 // A converted quote is the contract behind its booking. After an in-place
 // edit, push the change onto the booking, its unpaid instalments and the
@@ -157,7 +158,7 @@ export const cloneQuote = asyncHandler(async (req, res) => {
 export const getQuote = asyncHandler(async (req, res) => {
   const quote = await Quote.findById(req.params.id)
     .populate(POPULATE)
-    .populate({ path: 'query', select: 'queryNumber guest destinations nights startDate pax', populate: { path: 'destinations', select: 'name' } });
+    .populate({ path: 'query', select: 'queryNumber referenceId guest destinations nights startDate pax', populate: { path: 'destinations', select: 'name' } });
   if (!quote) throw ApiError.notFound('Quote not found');
   return ok(res, quote);
 });
@@ -361,7 +362,7 @@ async function notifyGuestOfQuoteStatus(quote, status, userId) {
 // saved-quote PDF and the live preview while a quote is being built, so the two match.
 const DOCUMENT_POPULATE = [
   ...POPULATE,
-  { path: 'query', select: 'queryNumber guest destinations nights startDate pax', populate: { path: 'destinations', select: 'name' } },
+  { path: 'query', select: 'queryNumber referenceId guest destinations nights startDate pax', populate: { path: 'destinations', select: 'name' } },
   { path: 'packages.hotels.hotel', select: 'name imageUrl detailsLink address notes stars' },
   { path: 'packages.transports.service', select: 'startCity endCity imageUrl items.name items.description items.imageUrl' },
   // ticketTypes.imageUrl matters: each ferry operator/class carries its own
@@ -370,6 +371,8 @@ const DOCUMENT_POPULATE = [
 ];
 
 // Load a quote fully populated for the PDF / email.
+const VOUCHER_KIND = { trip: 'Voucher', hotels: 'Hotel-Vouchers', activity: 'Activity-Vouchers' };
+
 export async function loadFullQuote(id) {
   const quote = await Quote.findById(id).populate(DOCUMENT_POPULATE);
   if (!quote) throw ApiError.notFound('Quote not found');
@@ -481,11 +484,12 @@ export const quoteVoucher = asyncHandler(async (req, res) => {
   });
   if (req.query.format === 'html') {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Disposition', `inline; filename="${docFileName(quote.query, VOUCHER_KIND[req.query.type] || 'Voucher')}"`);
     return res.send(html);
   }
   const pdf = await htmlToPdf(html);
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `inline; filename="TRIP-ID-${quote.query?.queryNumber || quote.quoteNumber}-VOUCHER.pdf"`);
+  res.setHeader('Content-Disposition', `inline; filename="${docFileName(quote.query, VOUCHER_KIND[req.query.type] || 'Voucher')}"`);
   return res.send(pdf);
 });
 
@@ -582,11 +586,12 @@ export const quotePdf = asyncHandler(async (req, res) => {
   const org = await OrgProfile.getFor(req.organizationId).catch(() => null);
   if (req.query.format === 'html') {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Disposition', `inline; filename="${docFileName(quote.query, 'Quotation')}"`);
     return res.send(renderQuotation(quote.toObject(), org?.toObject()));
   }
 
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `inline; filename="Quotation-${quote.quoteNumber}.pdf"`);
+  res.setHeader('Content-Disposition', `inline; filename="${docFileName(quote.query, 'Quotation')}"`);
 
   const cacheFile = quotePdfCacheFile(quote, org);
   try {
@@ -628,7 +633,7 @@ export const emailQuote = asyncHandler(async (req, res) => {
       <p>Thank you for your interest! Please find attached your tour quotation <b>#${quote.quoteNumber}</b>${obj.title ? ` (${obj.title})` : ''} totalling <b>₹${(obj.pricing?.total || 0).toLocaleString('en-IN')}</b>.</p>
       <p>Please go through it and let us know if you would like any changes.</p>
       <p>Warm regards,${sender.name ? `<br/>${sender.name}` : ''}${[sender.phone, sender.email].filter(Boolean).length ? `<br/>${[sender.phone, sender.email].filter(Boolean).join(' · ')}` : ''}</p>`,
-    attachments: [{ filename: `Quotation-${quote.quoteNumber}.pdf`, content: pdf }],
+    attachments: [{ filename: docFileName(quote.query, 'Quotation'), content: pdf }],
   });
 
   quote.status = 'sent';
@@ -650,7 +655,7 @@ export const shareEmail = asyncHandler(async (req, res) => {
   if (req.body.attachPdf) {
     const org = await OrgProfile.getFor(req.organizationId).catch(() => null);
     const pdf = await htmlToPdf(renderQuotation(obj, org?.toObject()));
-    attachments.push({ filename: `Package-${quote.quoteNumber}.pdf`, content: pdf });
+    attachments.push({ filename: docFileName(quote.query, 'Quotation'), content: pdf });
   }
 
   await sendMail({
@@ -674,7 +679,7 @@ export const whatsappStatus = asyncHandler(async (req, res) => ok(res, { enabled
 // (built in the share modal) via the Gallabox WhatsApp Business API.
 export const shareWhatsApp = asyncHandler(async (req, res) => {
   const quote = await Quote.findById(req.params.id)
-    .populate({ path: 'query', select: 'queryNumber guest' });
+    .populate({ path: 'query', select: 'queryNumber referenceId guest' });
   if (!quote) throw ApiError.notFound('Quote not found');
 
   const guest = quote.query?.guest || {};
@@ -695,8 +700,10 @@ export const shareWhatsApp = asyncHandler(async (req, res) => {
   }
 
   const org = await OrgProfile.getFor(req.organizationId).catch(() => null);
-  const pdf = await htmlToPdf(renderQuotation(quote.toObject(), org?.toObject()));
-  const filename = `Quotation-${quote.quoteNumber || quote._id}.pdf`;
+  // The document needs the hotels, activities and the rest populated, like every other PDF.
+  const full = await loadFullQuote(quote._id);
+  const pdf = await htmlToPdf(renderQuotation(full.toObject(), org?.toObject()));
+  const filename = docFileName(quote.query, 'Quotation');
 
   // Gallabox never takes the bytes — Meta's API fetches a URL itself — so a public link is
   // minted for that path. OpenWA gets the file directly and needs no link.

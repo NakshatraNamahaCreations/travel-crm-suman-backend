@@ -5,6 +5,7 @@ import { Hotel } from '../models/Hotel.js';
 import { OrgProfile } from '../models/OrgProfile.js';
 import { voucherHtml } from '../pdf/voucherHtml.js';
 import { htmlToPdf } from '../pdf/renderPdf.js';
+import { docFileName } from '../utils/docFileName.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created } from '../utils/apiResponse.js';
@@ -263,7 +264,7 @@ export const generateHotelVoucher = asyncHandler(async (req, res) => {
     req.params.id,
     { confirmationNumber, voucherContact, voucherNotes, voucherGeneratedAt: new Date() },
     { new: true, runValidators: true }
-  ).populate({ path: 'query', select: 'queryNumber guest pax destinations' });
+  ).populate({ path: 'query', select: 'queryNumber referenceId guest pax destinations' });
   if (!row) throw ApiError.notFound('Service booking not found');
   if (row.kind !== 'hotel') throw ApiError.badRequest('Vouchers are only available for hotel bookings');
 
@@ -298,11 +299,12 @@ export const generateHotelVoucher = asyncHandler(async (req, res) => {
 
   if (req.query.format === 'html') {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Disposition', `inline; filename="${docFileName(row.query, 'Hotel-Voucher', row.name || 'hotel')}"`);
     return res.send(html);
   }
   const pdf = await htmlToPdf(html);
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `inline; filename="HOTEL-VOUCHER-${row.query?.queryNumber || row._id}-${(row.name || 'hotel').replace(/[^a-z0-9]+/gi, '-')}.pdf"`);
+  res.setHeader('Content-Disposition', `inline; filename="${docFileName(row.query, 'Hotel-Voucher', row.name || 'hotel')}"`);
   return res.send(pdf);
 });
 

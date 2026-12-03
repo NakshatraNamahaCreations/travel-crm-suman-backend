@@ -9,6 +9,7 @@ import { ok, created, paginate } from '../utils/apiResponse.js';
 import { createNotification } from './notification.controller.js';
 import { paymentReceiptHtml } from '../pdf/paymentReceiptHtml.js';
 import { htmlToPdf } from '../pdf/renderPdf.js';
+import { docFileName } from '../utils/docFileName.js';
 import { sendWhatsAppTemplate } from '../utils/whatsapp.js';
 import { WhatsappTemplate } from '../models/WhatsappTemplate.js';
 import { DEFAULT_WHATSAPP_TEMPLATES } from '../config/whatsappTemplates.js';
@@ -356,7 +357,7 @@ export const undoPayment = asyncHandler(async (req, res) => {
 export async function buildReceiptPdf(id, orgId, { htmlOnly = false } = {}) {
   const inst = await Installment.findById(id)
     .populate('payment', 'mode')
-    .populate('query', 'queryNumber pax');
+    .populate('query', 'queryNumber referenceId pax');
   if (!inst) throw ApiError.notFound('Installment not found');
   if (!inst.paid) throw ApiError.badRequest('No payment logged for this instalment yet');
 
@@ -374,7 +375,7 @@ export async function buildReceiptPdf(id, orgId, { htmlOnly = false } = {}) {
     : '';
 
   const html = paymentReceiptHtml(inst.toObject(), { org: org?.toObject(), mode: inst.payment?.mode || '', pax, totals });
-  const filename = `PaymentReceipt-${inst.installmentNumber}.pdf`;
+  const filename = docFileName(inst.query, 'Payment-Receipt', inst.installmentNumber);
   if (htmlOnly) return { html, filename };
   const pdf = await htmlToPdf(html);
   return { pdf, filename };
@@ -384,8 +385,9 @@ export async function buildReceiptPdf(id, orgId, { htmlOnly = false } = {}) {
 // `?format=html` returns the document itself (the browser prints it when no PDF can be made).
 export const receiptPdf = asyncHandler(async (req, res) => {
   if (req.query.format === 'html') {
-    const { html } = await buildReceiptPdf(req.params.id, req.organizationId, { htmlOnly: true });
+    const { html, filename } = await buildReceiptPdf(req.params.id, req.organizationId, { htmlOnly: true });
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
     return res.send(html);
   }
   const { pdf, filename } = await buildReceiptPdf(req.params.id, req.organizationId);

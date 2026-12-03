@@ -5,6 +5,7 @@ import { OrgProfile } from '../models/OrgProfile.js';
 import { loadFullQuote } from './quote.controller.js';
 import { buildReceiptPdf } from './installment.controller.js';
 import { buildGstInvoicePdf } from './gstInvoice.controller.js';
+import { docFileName } from '../utils/docFileName.js';
 import { renderQuotation } from '../pdf/renderQuotation.js';
 import { voucherHtml } from '../pdf/voucherHtml.js';
 import { htmlToPdf } from '../pdf/renderPdf.js';
@@ -30,7 +31,7 @@ const KINDS = {
       const quote = await loadFullQuote(doc._id);
       const org = await OrgProfile.getFor(doc.organization).catch(() => null);
       const pdf = await htmlToPdf(renderQuotation(quote.toObject(), org?.toObject()));
-      return { pdf, filename: `Quotation-${quote.quoteNumber}.pdf` };
+      return { pdf, filename: docFileName(quote.query, 'Quotation') };
     },
   },
   // Trip voucher — the "final travel documents" a guest carries. Shares the
@@ -42,7 +43,7 @@ const KINDS = {
       const org = await OrgProfile.getFor(doc.organization).catch(() => null);
       const html = voucherHtml(quote.toObject(), { org: org?.toObject(), type: 'trip', options: { tnc: true } });
       const pdf = await htmlToPdf(html);
-      return { pdf, filename: `TravelDocuments-${quote.quoteNumber}.pdf` };
+      return { pdf, filename: docFileName(quote.query, 'Travel-Documents') };
     },
   },
   receipt: {

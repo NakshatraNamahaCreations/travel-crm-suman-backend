@@ -5,10 +5,11 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created } from '../utils/apiResponse.js';
 import { proformaHtml } from '../pdf/proformaHtml.js';
 import { htmlToPdf } from '../pdf/renderPdf.js';
+import { docFileName } from '../utils/docFileName.js';
 
 const POPULATE = [
   { path: 'createdBy', select: 'name' },
-  { path: 'query', select: 'queryNumber guest' },
+  { path: 'query', select: 'queryNumber referenceId guest' },
 ];
 
 // GET /api/proforma-invoices?query=<id>
@@ -51,10 +52,11 @@ export const proformaPdf = asyncHandler(async (req, res) => {
   const html = proformaHtml(doc.toObject(), org?.toObject());
   if (req.query.format === 'html') {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Disposition', `inline; filename="${docFileName(doc.query, 'Proforma-Invoice', doc.invoiceNumber)}"`);
     return res.send(html);
   }
   const pdf = await htmlToPdf(html);
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `inline; filename="ProformaInvoice-${doc.invoiceNumber}.pdf"`);
+  res.setHeader('Content-Disposition', `inline; filename="${docFileName(doc.query, 'Proforma-Invoice', doc.invoiceNumber)}"`);
   return res.send(pdf);
 });
