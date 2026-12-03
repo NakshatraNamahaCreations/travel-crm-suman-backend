@@ -32,10 +32,7 @@ import {
 } from '../utils/razorpay.js';
 
 /** Which way a signup can be completed right now. */
-export const signupMode = () => {
-  if (env.signup?.demoMode) return 'demo';
-  return razorpayEnabled() ? 'razorpay' : 'off';
-};
+export const signupMode = () => (razorpayEnabled() ? 'razorpay' : 'off');
 export const signupEnabled = () => signupMode() !== 'off';
 
 // GET /api/public/signup/config — does the front end have a checkout to open?
@@ -74,18 +71,11 @@ export const startSignup = asyncHandler(async (req, res) => {
   const amount = toPaise(plan.price);
   if (amount <= 0) throw ApiError.badRequest('That plan has no price set — please contact support');
 
-  const demo = signupMode() === 'demo';
-  // In demo mode nothing is asked of Razorpay. The attempt is still recorded the same way, so
-  // the rest of the flow — and everything that reads these rows later — does not have to know
-  // which mode it was. The 'demo_' prefix is what the completion step checks, so a real order
-  // can never be finished without a signature.
-  const order = demo
-    ? { id: `demo_${crypto.randomUUID()}`, currency: 'INR' }
-    : await createOrder({
-      amountPaise: amount,
-      receipt: `signup_${Date.now()}`,
-      notes: { companyName, adminEmail, plan: plan.name },
-    });
+  const order = await createOrder({
+    amountPaise: amount,
+    receipt: `signup_${Date.now()}`,
+    notes: { companyName, adminEmail, plan: plan.name },
+  });
 
   await PendingSignup.create({
     companyName,
@@ -103,11 +93,11 @@ export const startSignup = asyncHandler(async (req, res) => {
   });
 
   return created(res, {
-    mode: demo ? 'demo' : 'razorpay',
+    mode: 'razorpay',
     orderId: order.id,
     amount,
     currency: order.currency || 'INR',
-    keyId: demo ? null : env.razorpay.keyId,
+    keyId: env.razorpay.keyId,
     planName: plan.name,
     companyName,
     adminName,
@@ -192,32 +182,6 @@ async function completeSignup(pending, paymentId) {
   }
   return org;
 }
-
-// POST /api/public/signup/complete-demo — finish a signup that was never paid for.
-//
-// Only reachable while SIGNUP_DEMO_MODE is on, and only for an order this server itself marked
-// as a demo. Both are checked here rather than at the route, so turning the flag off closes the
-// door immediately — including for demo orders already sitting in the database.
-export const completeDemoSignup = asyncHandler(async (req, res) => {
-  if (signupMode() !== 'demo') throw ApiError.badRequest('Demo signup is not enabled');
-
-  const orderId = String(req.body?.orderId || '');
-  if (!orderId.startsWith('demo_')) throw ApiError.badRequest('That is not a demo signup');
-
-  const pending = await PendingSignup.findOne({ orderId }).select('+passwordPlain');
-  if (!pending) throw ApiError.notFound('We could not find that signup');
-
-  const org = await completeSignup(pending, 'demo');
-  const admin = await User.findOne({ email: pending.adminEmail });
-  const token = signToken(admin);
-  setAuthCookie(res, token);
-  return created(res, {
-    organization: { _id: org._id, name: org.name },
-    user: admin.toJSON(),
-    token,
-    demo: true,
-  });
-});
 
 // POST /api/public/signup/verify — the browser came back from checkout.
 export const verifySignup = asyncHandler(async (req, res) => {

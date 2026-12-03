@@ -9,7 +9,7 @@ import { Plan } from '../models/Plan.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok } from '../utils/apiResponse.js';
 import {
-  signupConfig, startSignup, verifySignup, razorpayWebhook, signupStatus, completeDemoSignup,
+  signupConfig, startSignup, verifySignup, razorpayWebhook, signupStatus,
 } from '../controllers/signup.controller.js';
 
 const router = Router();
@@ -35,8 +35,6 @@ router.get('/plans', asyncHandler(async (req, res) => {
 router.get('/signup/config', signupConfig);
 router.post('/signup/order', startSignup);
 router.post('/signup/verify', verifySignup);
-// Demo mode only — guarded inside the handler, not here, so the flag alone closes it.
-router.post('/signup/complete-demo', completeDemoSignup);
 router.get('/signup/status/:orderId', signupStatus);
 // Razorpay's own callback, verified by its webhook signature rather than by a session.
 router.post('/signup/razorpay-webhook', razorpayWebhook);

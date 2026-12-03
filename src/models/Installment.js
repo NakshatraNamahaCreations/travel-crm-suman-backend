@@ -38,6 +38,16 @@ const installmentSchema = new mongoose.Schema(
     currency: { type: String, default: 'INR' },
     dueDate: { type: Date },
 
+    // Automatic WhatsApp payment reminders already sent for this instalment (see
+    // utils/paymentReminders.js). Each is sent at most once; moving the due date clears them.
+    reminders: {
+      dueSentAt: { type: Date },
+      dueSentFor: { type: Date }, // the due date that reminder was about
+      overdueSentAt: { type: Date },
+      overdueSentFor: { type: Date },
+      lastResult: { type: String, trim: true },
+    },
+
     paid: { type: Boolean, default: false },
     verified: { type: Boolean, default: false },
     verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

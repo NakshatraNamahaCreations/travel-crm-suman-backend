@@ -135,6 +135,22 @@ const RESOLVERS = {
   invoice_link: ({ links }) => links?.invoice_link || links?.invoice || '',
   document_link: ({ links }) => links?.document_link || links?.documents || '',
   payment_link: ({ links }) => links?.payment_link || links?.payment || '',
+  // How to pay, without needing a gateway link: a payment link when the caller minted one,
+  // else the company's first bank account from its Org Profile, else its phone number.
+  payment_details: ({ links, org }) => {
+    if (links?.payment_link) return links.payment_link;
+    const bank = (org?.bankAccounts || []).find((b) => b?.accNo);
+    if (bank) {
+      return [
+        bank.holder && `A/C Name: ${bank.holder}`,
+        bank.bank && `Bank: ${bank.bank}${bank.branch ? `, ${bank.branch}` : ''}`,
+        `A/C No: ${bank.accNo}`,
+        bank.ifsc && `IFSC: ${bank.ifsc}`,
+      ].filter(Boolean).join('\n');
+    }
+    const phone = org?.supportPhones?.[0] || org?.phone;
+    return phone ? `Please call us on ${phone} for payment details.` : '';
+  },
   review_link: ({ links, org }) => links?.review_link || links?.review || org?.website || '',
 };
 

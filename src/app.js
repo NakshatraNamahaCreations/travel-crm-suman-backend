@@ -27,6 +27,8 @@ const ingestCors = cors({ origin: '*', credentials: false, maxAge: 86400 });
 app.use('/api/public/track', ingestCors);
 app.use('/api/public/leads', ingestCors);
 app.use('/api/public/form', ingestCors);
+// Custom API integration: landing pages on any domain post leads here.
+app.use('/api/public/integrations/api', ingestCors);
 
 app.use(
   cors({

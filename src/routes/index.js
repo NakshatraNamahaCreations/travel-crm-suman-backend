@@ -16,6 +16,7 @@ import {
 import queryRoutes from './query.routes.js';
 import leadRoutes from './leads.routes.js';
 import leadIngestRoutes from './leadIngest.routes.js';
+import { integrationRoutes, integrationIngestRoutes } from './integration.routes.js';
 import quoteRoutes from './quote.routes.js';
 import lookupRoutes from './lookup.routes.js';
 import reportRoutes from './report.routes.js';
@@ -74,6 +75,8 @@ router.use('/owner', ownerRoutes);
 // 'plans' as a document kind.
 router.use('/public', publicSiteRoutes);
 router.use('/public', leadIngestRoutes);
+// Lead-platform webhooks (Google Ads, Meta, custom API). Same catch-all hazard as above.
+router.use('/public', integrationIngestRoutes);
 router.use('/public', publicDocRoutes);
 router.use('/share-links', shareLinkRoutes);
 
@@ -89,6 +92,7 @@ router.use('/tags', tagRoutes);
 router.use('/inclusion-exclusions', inclusionExclusionRoutes);
 router.use('/queries', requireModule('trips'), queryRoutes);
 router.use('/leads', requireModule('leads'), leadRoutes);
+router.use('/integrations', requireModule('leads'), integrationRoutes);
 router.use('/quotes', requireModule('trips'), quoteRoutes);
 // Tasks are a view over comments; gate that sub-path only, not trip comments.
 router.use('/comments/tasks', requireModule('tasks'));

@@ -213,6 +213,66 @@ Hotels and transfers are held only until this payment clears, so please complete
     ],
   },
   {
+    // Sent automatically before and on the due date (utils/paymentReminders.js).
+    key: 'payment_due',
+    label: 'Payment Due Reminder (automatic)',
+    name: 'payment_due_reminder',
+    stage: 'payment',
+    body: `⏰ *Payment Due Reminder – {{company_short}}*
+
+Hi {{customer_name}},
+
+This is a friendly reminder that your instalment for the {{destination}} trip is due on *{{due_date}}*.
+
+💰 Amount due: ₹{{pending_amount}}
+📅 Travel dates: {{travel_dates}}
+
+🏦 *How to pay:*
+{{payment_details}}
+
+Once paid, please reply here with the payment reference or a screenshot so we can confirm it.
+If you have already paid, thank you — please ignore this message. 🙏`,
+    variables: [
+      { ...v('company_short', 'company_short'), fallback: 'Your Travel Team' },
+      { ...v('customer_name', 'guest_name'), fallback: 'Guest' },
+      { ...v('destination', 'destination'), fallback: 'holiday' },
+      v('due_date', 'due_date'),
+      v('pending_amount', 'balance_due'),
+      { ...v('travel_dates', 'travel_dates'), fallback: 'as planned' },
+      { ...v('payment_details', 'payment_details'), fallback: 'Please reply to this message and we will share our payment details.' },
+    ],
+  },
+  {
+    // Sent automatically once, the day after an unpaid instalment's due date.
+    key: 'payment_overdue',
+    label: 'Payment Overdue Reminder (automatic)',
+    name: 'payment_overdue_reminder',
+    stage: 'payment',
+    body: `⚠️ *Payment Overdue – {{company_short}}*
+
+Hi {{customer_name}},
+
+Your instalment of ₹{{pending_amount}} for the {{destination}} trip was due on *{{due_date}}* and we have not received it yet.
+
+📅 Travel dates: {{travel_dates}}
+💰 Amount pending: ₹{{pending_amount}}
+
+🏦 *How to pay:*
+{{payment_details}}
+
+Hotels and transfers are held only until this payment clears, so please complete it at the earliest.
+If you have already paid, please share the payment reference and we will update our records.`,
+    variables: [
+      { ...v('company_short', 'company_short'), fallback: 'Your Travel Team' },
+      { ...v('customer_name', 'guest_name'), fallback: 'Guest' },
+      v('pending_amount', 'balance_due'),
+      { ...v('destination', 'destination'), fallback: 'holiday' },
+      v('due_date', 'due_date'),
+      { ...v('travel_dates', 'travel_dates'), fallback: 'as planned' },
+      { ...v('payment_details', 'payment_details'), fallback: 'Please reply to this message and we will share our payment details.' },
+    ],
+  },
+  {
     key: 'balance_cleared',
     label: 'Full Payment Received',
     name: 'balance_cleared',

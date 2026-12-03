@@ -1,6 +1,8 @@
 import app from './app.js';
 import { env } from './config/env.js';
 import { connectDB } from './config/db.js';
+import { startMetaAutoSync } from './utils/metaSync.js';
+import { startPaymentReminders } from './utils/paymentReminders.js';
 
 async function start() {
   try {
@@ -15,11 +17,10 @@ async function start() {
   app.listen(env.port, () => {
     // eslint-disable-next-line no-console
     console.log(`[server] API listening on http://localhost:${env.port} (${env.nodeEnv})`);
-    // Loud on purpose. While this is on, anyone who can reach /signup can create a paid
-    // company without paying — fine for a demo, giving the product away in front of customers.
-    if (env.signup?.demoMode) {
-      console.warn('[signup] DEMO MODE IS ON — companies are created without any payment. Unset SIGNUP_DEMO_MODE before going live.');
-    }
+    // Every 10 minutes: pull new Meta lead-form leads for connected Pages (webhook safety net).
+    startMetaAutoSync();
+    // Every 30 minutes (9 am – 8 pm IST): WhatsApp "payment due" / "payment overdue" reminders.
+    startPaymentReminders();
   });
 }
 

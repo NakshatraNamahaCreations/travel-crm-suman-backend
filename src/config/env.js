@@ -75,17 +75,6 @@ export const env = {
   google: {
     mapsApiKey: process.env.GOOGLE_MAPS_API_KEY || '',
   },
-  // Self-serve signup.
-  //
-  // demoMode skips the payment entirely and creates the company on the spot — for trying the
-  // flow and showing it to a client before the Razorpay account is ready. It is deliberately
-  // its own opt-in rather than "on when there are no keys": an endpoint that mints a paid
-  // company for free must be switched on by someone who meant to, not by a missing value.
-  // The boot logs a warning while it is on, because leaving it on in front of real customers
-  // means giving the product away.
-  signup: {
-    demoMode: process.env.SIGNUP_DEMO_MODE === 'true',
-  },
   // Razorpay — the plan payment a company makes when it signs itself up. Left blank, public
   // signup is off and companies are created from the owner panel as before. The secret is
   // never sent to the browser: the checkout widget needs only the key id and an order id.
