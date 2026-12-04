@@ -294,6 +294,18 @@ async function getBrowser() {
 }
 
 // Render an HTML string to an A4 PDF buffer using the system Chrome/Edge.
+/** One PDF made of the pages of several, in order. */
+async function joinPdfs(parts) {
+  const { PDFDocument } = await import('pdf-lib');
+  const out = await PDFDocument.create();
+  for (const part of parts) {
+    const src = await PDFDocument.load(part);
+    const pages = await out.copyPages(src, src.getPageIndices());
+    pages.forEach((p) => out.addPage(p));
+  }
+  return Buffer.from(await out.save());
+}
+
 export async function htmlToPdf(html) {
   const t0 = Date.now();
   const inlined = await inlineFonts(await inlineImages(html));
@@ -312,11 +324,42 @@ export async function htmlToPdf(html) {
     });
     await page.setContent(inlined, { waitUntil: 'load', timeout: 30000 });
     await page.evaluate(() => document.fonts.ready);
-    const pdf = await page.pdf({
+    // A document can ask for a header and footer on every page (the company's banners, or a
+    // layout's running header) by carrying <template id="pdf-header"> / <template id="pdf-footer">.
+    // data-skip-first: the first page is a full-bleed cover the header and footer must stay off.
+    const furniture = await page.evaluate(() => ({
+      header: document.getElementById('pdf-header')?.innerHTML || '',
+      footer: document.getElementById('pdf-footer')?.innerHTML || '',
+      skipFirst: !!document.querySelector('template[data-skip-first]'),
+    }));
+    const withFurniture = !!(furniture.header || furniture.footer);
+    const base = {
       format: 'A4',
       printBackground: true,
       margin: { top: '12mm', bottom: '12mm', left: '12mm', right: '12mm' },
-    });
+    };
+    const furnished = withFurniture ? {
+      ...base,
+      displayHeaderFooter: true,
+      headerTemplate: furniture.header || '<span></span>',
+      footerTemplate: furniture.footer || '<span></span>',
+    } : base;
+    let pdf;
+    if (withFurniture && furniture.skipFirst) {
+      // Chrome prints its header and footer on every page or none, so the cover is printed on
+      // its own and joined to the rest. Margins come from the page's CSS either way, so both
+      // passes break the pages in exactly the same places.
+      const cover = await page.pdf({ ...base, pageRanges: '1' });
+      let rest = null;
+      try {
+        rest = await page.pdf({ ...furnished, pageRanges: '2-' });
+      } catch {
+        rest = null; // a one-page document: nothing after the cover
+      }
+      pdf = rest ? await joinPdfs([cover, rest]) : cover;
+    } else {
+      pdf = await page.pdf(furnished);
+    }
     // eslint-disable-next-line no-console
     console.log(`[pdf] assets ${tAssets - t0}ms, render ${Date.now() - tAssets}ms, out ${(pdf.length / 1048576).toFixed(1)}MB`);
     return Buffer.from(pdf);

@@ -362,6 +362,27 @@ export function quotationModernHtml(q, org = null) {
 
   /* ------------------------------- assemble ------------------------------- */
   const onBand = readableOn(theme.colors.primary);
+
+  // The letterhead and contact bar, printed by Chrome at the top and bottom of every page after
+  // the cover (see htmlToPdf). Inside the sheets they could only sit on a sheet's first and
+  // last page, so a section that ran on to a second page printed it with no letterhead and the
+  // contact bar stranded half-way down. Inline styles: these render outside the page's CSS.
+  const P = theme.colors.primary;
+  const A = theme.colors.accent;
+  const FONT = 'font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact';
+  const RESET = '<style>html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact}#header,#footer{padding:0!important;margin:0!important}</style>';
+  const runningHeader = `${RESET}<div style="width:210mm;${FONT}">
+    <div style="height:12.5mm;box-sizing:border-box;padding:0 9mm;display:flex;align-items:center;gap:3mm">
+      ${info.logo ? `<img src="${esc(info.logo)}" style="height:8.5mm;width:auto;object-fit:contain">` : `<span style="font-weight:700;font-size:4.4mm;color:${P};letter-spacing:.02em">${esc(info.name)}</span>`}
+      ${info.websiteLabel ? `<span style="margin-left:auto;background:${P};color:${onBand};border-radius:5mm;padding:1.1mm 4mm;font-size:2.9mm;font-weight:600">${esc(info.websiteLabel)}</span>` : ''}
+    </div>
+    <div style="height:0.8mm;background:${P}"></div><div style="height:0.5mm;background:${A}"></div>
+  </div>`;
+  const contact = [info.phone && `&#9742; ${esc(info.phone)}`, info.email && `&#9993; ${esc(info.email)}`, info.address && `&#8962; ${esc(info.address)}`].filter(Boolean);
+  const runningFooter = `${RESET}<div style="width:210mm;height:10mm;box-sizing:border-box;padding:0 9mm;display:flex;align-items:center;gap:5mm;background:${P};color:${onBand};font-size:2.7mm;${FONT}">
+    ${contact.map((c) => `<span style="white-space:nowrap">${c}</span>`).join('')}
+  </div>`;
+  const furniture = `<template id="pdf-header" data-skip-first>${runningHeader}</template><template id="pdf-footer" data-skip-first>${runningFooter}</template>`;
   // Related short parts share a sheet: one part per sheet left pages like Inclusions and the
   // closing note almost empty. A sheet grows onto the next page when its content is long.
   // 'compact' runs everything after the cover on as one flowing sheet.
@@ -529,11 +550,21 @@ h3{margin:0 0 5px;color:var(--q-primary);font-size:14.5px}
 .close-consult b{color:var(--q-primary);font-size:15px}
 .signoff{margin-top:22px;color:#5b6475}
 
-@page{size:A4;margin:0}
-@media print{.sheet{margin:0;box-shadow:none}}
+/* Print: the letterhead and contact bar come from Chrome's page header and footer (above), so
+   the sheets flow at the page's width and as long as their content; the cover is its own
+   full-bleed page. On screen (the Layout preview) the sheets keep their own header/footer. */
+@page{size:A4;margin:16mm 0 13mm}
+@page cover{margin:0}
+.sheet.cover{page:cover}
+@media print{
+  .sheet{margin:0;box-shadow:none;width:auto}
+  .sheet:not(.cover){min-height:0;padding-bottom:0}
+  .sheet:not(.cover) .sheet-head,.sheet:not(.cover) .sheet-foot{display:none}
+  .sheet.cover{width:210mm;min-height:0;height:296mm}
+}
 .band{break-after:avoid;page-break-after:avoid}
 .gap{height:18px}
 /* On screen (the Layout preview) the sheets sit apart on a grey desk, as pages do. */
 @media screen{html{background:#d9dee5}body{background:#d9dee5;padding:14px 0}.sheet{margin:0 auto 22px;box-shadow:0 2px 10px rgba(15,23,42,.18)}}
-</style></head><body>${pages}</body></html>`;
+</style></head><body>${furniture}${pages}</body></html>`;
 }

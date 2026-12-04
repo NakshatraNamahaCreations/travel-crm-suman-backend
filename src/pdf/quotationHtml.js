@@ -1363,8 +1363,8 @@ export function quotationHtml(q, org = null) {
   ${BOTTOMBAR}
 
   <!-- Itinerary continues in the same flow — no forced page break -->
-  ${on('itinerary') && introRows ? `<div class="band" style="margin-top:14px">Itinerary Introduction</div>
-  <div style="margin-bottom:16px">${introRows}</div>` : ''}
+  ${on('itinerary') && introRows ? `<div class="intro-block" style="break-inside:avoid;page-break-inside:avoid"><div class="band" style="margin-top:14px">Itinerary Introduction</div>
+  <div style="margin-bottom:16px">${introRows}</div></div>` : ''}
   ${on('itinerary') && dayBlocks ? `<div class="band">${q.nights}N${(q.nights || 0) + 1}D Day Wise Itinerary:</div>` : ''}
   <div class="grow">${on('itinerary') ? `${vehicleSummary ? `<div class="notestrip vehstrip"><span class="ni"><span class="tlemoji">&#128663;</span></span><b>TRANSPORT</b><span class="nsdiv"></span><span>${vehicleSummary}</span></div>` : ''}${dayBlocks}` : ''}
   

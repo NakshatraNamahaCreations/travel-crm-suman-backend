@@ -16,6 +16,21 @@ import { quotationPremiumHtml } from './quotationPremiumHtml.js';
 import { quotationLuxuryHtml } from './quotationLuxuryHtml.js';
 import { pickTemplate, tripOf } from '../utils/quotationTheme.js';
 import { applyDocumentStyle, withHotelNames } from './quotationOptions.js';
+import { applyPageBanners } from './pageBanners.js';
+
+// The layout's own running header / footer, stood down when the company's banner takes its place.
+const BANNER_REPLACES = {
+  // Classic sizes its cover to fill the page between the margins.
+  classic: {
+    hideHeader: ['.lh'],
+    extraCss: ({ availMm }) => `@media print { .page.cover-page { min-height: ${(availMm - 3).toFixed(1)}mm !important; } }`,
+  },
+  // Modern prints its own letterhead and contact bar as the page header/footer; a banner takes
+  // the place of whichever one it replaces.
+  modern: { hideHeader: ['.sheet-head'], hideFooter: ['.sheet-foot'], coverFirst: true },
+  premium: { coverFirst: true },
+  luxury: { coverFirst: true },
+};
 
 export const QUOTATION_TEMPLATES = [
   {
@@ -65,5 +80,7 @@ export function quotationLayoutFor(quote, org = null) {
 /** @param {object} quote plain quote object  @param {object|null} org plain OrgProfile */
 export function renderQuotation(quote, org = null) {
   const q = withHotelNames(quote);
-  return applyDocumentStyle(RENDERERS[quotationLayoutFor(q, org).key](q, org), org);
+  const key = quotationLayoutFor(q, org).key;
+  const html = applyDocumentStyle(RENDERERS[key](q, org), org);
+  return applyPageBanners(html, org, BANNER_REPLACES[key]);
 }

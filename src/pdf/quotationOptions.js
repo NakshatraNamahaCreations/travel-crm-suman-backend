@@ -57,7 +57,16 @@ export function applyDocumentStyle(html, org) {
       .page + .page { margin-top: 8mm; }
       section.chapter, section.sec { break-before: auto !important; page-break-before: auto !important; }`);
   }
-  if (!css.length) return html;
+  // Page-break hygiene for every layout: a heading or section bar is never cut in two or left
+  // alone at the foot of a page, and a table row, list line or picture is never split across
+  // two pages. Without this a long quote could print half a heading bar at the bottom of one
+  // page and the other half, overlapping, at the top of the next.
+  css.push(`
+    h1, h2, h3, h4, .band, .secban, .ch-head, .dwhead, .sec-head, .chapter-head {
+      break-inside: avoid; page-break-inside: avoid; break-after: avoid; page-break-after: avoid;
+    }
+    tr, li, .introrow, img, .cocard2, .notestrip { break-inside: avoid; page-break-inside: avoid; }
+    p { orphans: 3; widows: 3; }`);
   head += `<style id="org-style">${css.join('\n')}</style>`;
   return /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${head}</head>`) : head + html;
 }
