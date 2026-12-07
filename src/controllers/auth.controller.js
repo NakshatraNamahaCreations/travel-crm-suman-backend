@@ -46,6 +46,7 @@ export const login = asyncHandler(async (req, res) => {
   }
 
   user.lastLoginAt = new Date();
+  user.lastSeenAt = user.lastLoginAt;
   await user.save();
 
   const token = signToken(user);

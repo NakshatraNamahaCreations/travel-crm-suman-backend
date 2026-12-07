@@ -223,7 +223,17 @@ export const removeConnection = asyncHandler(async (req, res) => ok(res, await d
  * instead makes the caller report "not connected", which is the truth.
  */
 export async function resolveSessionId() {
-  const row = await WhatsappConnection.findOne().select('sessionId status').lean();
-  if (row?.sessionId && row.status === 'ready') return row.sessionId;
-  return null;
+  const row = await WhatsappConnection.findOne();
+  if (!row?.sessionId) return null;
+  if (row.status === 'ready') return row.sessionId;
+  // The stored status is only a cache, updated while someone has the Connection page open. A
+  // company that scanned the QR and closed the page before the next poll stayed at 'qr_ready'
+  // here forever, so every message was refused as "no number linked" while the phone showed the
+  // device as linked. Ask the gateway before refusing.
+  try {
+    await refresh(row);
+  } catch {
+    return null;
+  }
+  return row.status === 'ready' ? row.sessionId : null;
 }

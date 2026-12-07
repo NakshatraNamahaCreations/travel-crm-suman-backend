@@ -59,8 +59,23 @@ export const protect = asyncHandler(async (req, res, next) => {
   }
 
   req.user = user;
+  touchLastSeen(user);
   next();
 });
+
+// How stale lastSeenAt may get before a request refreshes it: one write per user per few
+// minutes, not one per API call.
+const SEEN_EVERY_MS = 3 * 60 * 1000;
+
+/** Fire-and-forget: a failed stamp must never fail the request it rides on. */
+function touchLastSeen(user) {
+  const now = Date.now();
+  if (user.lastSeenAt && now - new Date(user.lastSeenAt).getTime() < SEEN_EVERY_MS) return;
+  user.lastSeenAt = new Date(now);
+  User.updateOne({ _id: user._id }, { $set: { lastSeenAt: user.lastSeenAt } })
+    .setOptions({ skipTenant: true })
+    .catch(() => {});
+}
 
 // Restricts a route to one or more roles. Usage: authorize('admin', 'manager')
 export const authorize =

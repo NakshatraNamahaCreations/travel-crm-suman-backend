@@ -28,6 +28,10 @@ const userSchema = new mongoose.Schema(
     avatarUrl: { type: String },
     isActive: { type: Boolean, default: true, select: false },
     lastLoginAt: { type: Date },
+    // Last time this user used the app with a valid sign-in, stamped by `protect` at most every
+    // few minutes. lastLoginAt alone missed everyone who stays signed in for days, so the
+    // owner's dashboard showed active companies as never having logged in.
+    lastSeenAt: { type: Date },
 
     // Lead routing availability. Separate from `isActive`, which is account access: somebody
     // on leave still logs in to finish their paperwork, they just must not be handed a new

@@ -26,6 +26,8 @@ const WON_STATUSES = ['converted', 'on_trip', 'past'];
 const LOST_STATUSES = ['canceled', 'dropped'];
 
 const key = (v) => (v ? String(v) : '');
+// A user seen within this window counts as online now (lastSeenAt is stamped every 3 minutes).
+export const ONLINE_WINDOW_MIN = 10;
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const latest = (...dates) => {
   const ts = dates.filter(Boolean).map((d) => new Date(d).getTime());
@@ -33,7 +35,7 @@ const latest = (...dates) => {
 };
 
 const emptyStats = () => ({
-  users: { total: 0, active: 0, lastLoginAt: null },
+  users: { total: 0, active: 0, lastLoginAt: null, lastSeenAt: null, onlineNow: 0 },
   queries: { total: 0, active: 0, converted: 0, lost: 0, quotedAmount: 0, bookedAmount: 0, profit: 0, lastAt: null },
   quotes: { total: 0, lastAt: null },
   bookings: {
@@ -53,6 +55,7 @@ const emptyStats = () => ({
 export async function collectOrgStats(orgIds = null) {
   const scope = orgIds?.length ? { organization: { $in: orgIds } } : null;
   const pre = scope ? [{ $match: scope }] : [];
+  const onlineSince = new Date(Date.now() - ONLINE_WINDOW_MIN * 60 * 1000);
   const countByOrg = (Model) => Model.aggregate([...pre, { $group: { _id: '$organization', n: { $sum: 1 } } }], AGG);
 
   const [
@@ -68,6 +71,8 @@ export async function collectOrgStats(orgIds = null) {
             total: { $sum: 1 },
             active: { $sum: { $cond: ['$isActive', 1, 0] } },
             lastLoginAt: { $max: '$lastLoginAt' },
+            lastSeenAt: { $max: '$lastSeenAt' },
+            onlineNow: { $sum: { $cond: [{ $gte: ['$lastSeenAt', onlineSince] }, 1, 0] } },
           },
         },
       ],
@@ -165,7 +170,16 @@ export async function collectOrgStats(orgIds = null) {
 
   for (const r of users) {
     const s = slot(r._id);
-    if (s) s.users = { total: r.total, active: r.active, lastLoginAt: r.lastLoginAt || null };
+    if (s) {
+      s.users = {
+        total: r.total,
+        active: r.active,
+        lastLoginAt: r.lastLoginAt || null,
+        // Older accounts have no lastSeenAt until their next request; their login is the best we know.
+        lastSeenAt: latest(r.lastSeenAt, r.lastLoginAt),
+        onlineNow: r.onlineNow || 0,
+      };
+    }
   }
   for (const r of queries) {
     const s = slot(r._id);
@@ -239,7 +253,7 @@ export async function collectOrgStats(orgIds = null) {
   }
 
   for (const s of out.values()) {
-    s.lastActivityAt = latest(s.queries.lastAt, s.bookings.lastAt, s.quotes.lastAt, s.users.lastLoginAt);
+    s.lastActivityAt = latest(s.queries.lastAt, s.bookings.lastAt, s.quotes.lastAt, s.users.lastSeenAt);
   }
   return out;
 }
@@ -302,6 +316,9 @@ export const platformOverview = asyncHandler(async (req, res) => {
     expiring: companies.filter((c) => c.isActive && c.subscriptionStatus === 'expiring').length,
     expired: companies.filter((c) => c.isActive && c.subscriptionStatus === 'expired').length,
     users: sum((c) => c.users.total),
+    onlineUsers: sum((c) => c.users.onlineNow),
+    onlineCompanies: companies.filter((c) => c.users.onlineNow > 0).length,
+    onlineWindowMin: ONLINE_WINDOW_MIN,
     queries: sum((c) => c.queries.total),
     activeQueries: sum((c) => c.queries.active),
     quotes: sum((c) => c.quotes.total),

@@ -38,9 +38,22 @@ async function call(path, { method = 'GET', body, expect404 = false } = {}) {
   return data;
 }
 
-export const createSession = (name) => call('/sessions', { method: 'POST', body: { name } });
-export const getSession = (id) => call(`/sessions/${id}`, { expect404: true });
-export const startSession = (id) => call(`/sessions/${id}/start`, { method: 'POST' });
+export const createSession = async (name) => normalizeSession(await call('/sessions', { method: 'POST', body: { name } }));
+/**
+ * A session as the rest of the code expects it: the object itself (some gateway versions wrap
+ * it in `{ data }`) with a lower-case status. A wrapped reply or an upper-case 'READY' used to
+ * read as "no status", so a linked number was stored as not connected and every send refused.
+ */
+export function normalizeSession(s) {
+  const row = s && typeof s === 'object' && s.data && typeof s.data === 'object' && !Array.isArray(s.data) ? s.data : s;
+  if (!row || typeof row !== 'object') return row;
+  const raw = String(row.status || row.state || '').trim().toLowerCase();
+  const status = ['connected', 'working', 'open', 'online'].includes(raw) ? 'ready' : raw.replace(/\s+/g, '_');
+  return { ...row, id: row.id || row._id || row.sessionId, status: status || undefined };
+}
+
+export const getSession = async (id) => normalizeSession(await call(`/sessions/${id}`, { expect404: true }));
+export const startSession = async (id) => normalizeSession(await call(`/sessions/${id}/start`, { method: 'POST' }));
 export const stopSession = (id) => call(`/sessions/${id}/stop`, { method: 'POST' });
 export const logoutSession = (id) => call(`/sessions/${id}/logout`, { method: 'POST' });
 export const deleteSession = (id) => call(`/sessions/${id}`, { method: 'DELETE', expect404: true });
@@ -60,5 +73,6 @@ export const getSessionQr = async (id) => {
 export async function findSessionByName(name) {
   const list = await call('/sessions');
   const rows = Array.isArray(list) ? list : list?.data || [];
-  return rows.find((s) => s.name === name) || null;
+  const hit = rows.find((s) => s?.name === name);
+  return hit ? normalizeSession(hit) : null;
 }

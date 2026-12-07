@@ -124,7 +124,7 @@ export const getOrganization = asyncHandler(async (req, res) => {
   const org = await Organization.findById(req.params.id).populate('subscription.plan', 'name price durationMonths');
   if (!org) throw ApiError.notFound('Organization not found');
   const [users, payments, statsMap, recentQueries, recentBookings] = await Promise.all([
-    User.find({ organization: org._id }).select('name email role isActive lastLoginAt createdAt').setOptions({ skipTenant: true }),
+    User.find({ organization: org._id }).select('name email role isActive lastLoginAt lastSeenAt createdAt').setOptions({ skipTenant: true }),
     SubscriptionPayment.find({ organization: org._id }).sort('-paidOn').populate('plan', 'name'),
     collectOrgStats([org._id]),
     Query.find({ organization: org._id })
