@@ -147,7 +147,12 @@ const packageSchema = new mongoose.Schema(
 
 /* ---------- Legacy flat sub-schemas (kept for booking/invoice/report compat) ---------- */
 const itineraryDaySchema = new mongoose.Schema(
-  { dayNumber: Number, date: Date, destination: { type: mongoose.Schema.Types.ObjectId, ref: 'Destination' }, title: String, description: String, sightseeing: String },
+  {
+    dayNumber: Number, date: Date, destination: { type: mongoose.Schema.Types.ObjectId, ref: 'Destination' }, title: String, description: String, sightseeing: String,
+    // What the day includes — "Breakfast", "Transfer", "Entry tickets"… — chosen on the Create
+    // Itinerary page and printed as an "Included" line under the day.
+    included: [{ type: String, trim: true }],
+  },
   { _id: true }
 );
 const costItemSchema = new mongoose.Schema(
@@ -345,6 +350,9 @@ function flattenSelected(doc) {
     const byDay = autoDayPlan(pkg);
     if (byDay.size) {
       const totalDays = Math.max((doc.nights || 0) + 1, ...byDay.keys());
+      // The rebuilt text comes from the services; what each day includes was chosen by hand
+      // and is kept.
+      const includedByDay = new Map((doc.days || []).map((x) => [x.dayNumber, x.included || []]));
       doc.days = Array.from({ length: totalDays }, (_, i) => {
         const dayNo = i + 1;
         const d = byDay.get(dayNo);
@@ -352,6 +360,7 @@ function flattenSelected(doc) {
           dayNumber: dayNo,
           title: d?.title || `Day ${dayNo}`,
           description: (d?.lines || []).join('\n'),
+          included: includedByDay.get(dayNo) || [],
         };
       });
     }

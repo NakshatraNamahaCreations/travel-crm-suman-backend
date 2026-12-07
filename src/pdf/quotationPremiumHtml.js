@@ -16,7 +16,7 @@
 
 import { resolveQuotationTheme, themeCss, readableOn, shade } from '../utils/quotationTheme.js';
 import { orgIdentity, orgBank } from './orgIdentity.js';
-import { sectionOn } from './quotationOptions.js';
+import { sectionOn, dayIncluded, dayIncludedHtml } from './quotationOptions.js';
 
 /* ------------------------------ small helpers ------------------------------ */
 
@@ -219,6 +219,7 @@ export function quotationPremiumHtml(q, org = null) {
           </div>
           ${body ? `<p>${esc(body)}</p>` : ''}
           ${svc.length ? `<div class="chips">${uniq(svc).map((s) => `<span class="chip">${esc(s)}</span>`).join('')}</div>` : ''}
+          ${dayIncludedHtml(d)}
         </div>
       </article>`;
   }).join('');

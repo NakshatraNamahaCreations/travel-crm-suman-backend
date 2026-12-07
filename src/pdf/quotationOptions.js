@@ -27,6 +27,25 @@ export const QUOTATION_FONTS = [
   { key: 'playfair', label: 'Playfair Display (elegant)', css: "'Playfair Display', Georgia, serif", google: 'Playfair+Display:wght@400;500;600;700;800' },
 ];
 
+/** What a day's plan says is included (Breakfast, Transfer…), set on the Create Itinerary page. */
+export function dayIncluded(d) {
+  return (Array.isArray(d?.included) ? d.included : []).map((s) => String(s || '').trim()).filter(Boolean);
+}
+
+/**
+ * The "Included" line under a day in any layout. Inline styles only and colours taken from the
+ * surrounding text, so it sits in each layout's own palette without per-layout CSS.
+ */
+export function dayIncludedHtml(d) {
+  const items = dayIncluded(d);
+  if (!items.length) return '';
+  const e = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return `<div class="day-included" style="margin:6px 0 2px;font-size:0.92em;line-height:1.6;break-inside:avoid">`
+    + `<b style="margin-right:6px">Included:</b>`
+    + items.map((s) => `<span style="display:inline-block;margin:0 10px 0 0;white-space:nowrap">&#10003;&nbsp;${e(s)}</span>`).join('')
+    + `</div>`;
+}
+
 /** Is this section switched on? Everything is on unless the company turned it off. */
 export function sectionOn(org, key) {
   return org?.quotation?.sections?.[key] !== false;

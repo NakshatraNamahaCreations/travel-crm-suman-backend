@@ -20,7 +20,7 @@
 
 import { resolveQuotationTheme, themeCss, readableOn, shade } from '../utils/quotationTheme.js';
 import { orgIdentity, orgBank } from './orgIdentity.js';
-import { sectionOn } from './quotationOptions.js';
+import { sectionOn, dayIncluded, dayIncludedHtml } from './quotationOptions.js';
 
 /* ------------------------------ small helpers ------------------------------ */
 
@@ -186,6 +186,7 @@ export function quotationLuxuryHtml(q, org = null) {
         <h3>${esc(d.title || `Day ${n}`)}</h3>
         ${body ? `<p>${esc(body)}</p>` : ''}
         ${svc.length ? `<p class="day-svc">${svc.map(esc).join(' &nbsp;&middot;&nbsp; ')}</p>` : ''}
+        ${dayIncludedHtml(d)}
         ${pic ? `<div class="day-pic"><img src="${esc(pic)}" alt="" onerror="this.parentElement.remove()"></div>` : ''}
       </div>
     </article>`;

@@ -14,7 +14,7 @@
  */
 
 import { resolveQuotationTheme, themeCss, readableOn } from '../utils/quotationTheme.js';
-import { sectionOn } from './quotationOptions.js';
+import { sectionOn, dayIncluded, dayIncludedHtml } from './quotationOptions.js';
 
 /* ------------------------------ small helpers ------------------------------ */
 
@@ -305,7 +305,7 @@ export function quotationModernHtml(q, org = null) {
     </div>`;
 
   /* -------------------------- 6. day-wise itinerary ----------------------- */
-  const itinerary = (q.days || []).filter((d) => d.title || d.description || d.sightseeing);
+  const itinerary = (q.days || []).filter((d) => d.title || d.description || d.sightseeing || dayIncluded(d).length);
   const itineraryPage = itinerary.length ? `
     ${band('Day Wise Itinerary')}
     ${itinerary.map((d) => {
@@ -319,6 +319,7 @@ export function quotationModernHtml(q, org = null) {
           ${d.destination?.name ? `<div class="itloc">${esc(d.destination.name)}</div>` : ''}
           ${d.description ? `<p>${esc(plain(d.description))}</p>` : ''}
           ${d.sightseeing ? `<div class="itplus"><span>+</span><div><b>${esc(plain(d.sightseeing))}</b></div></div>` : ''}
+          ${dayIncludedHtml(d)}
         </div>
       </div>`;
     }).join('')}` : '';

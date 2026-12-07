@@ -1,4 +1,5 @@
 import { orgBank } from './orgIdentity.js';
+import { dayIncludedHtml } from './quotationOptions.js';
 import { resolveTerms } from '../utils/quotationTheme.js';
 
 /**
@@ -68,6 +69,7 @@ export function voucherHtml(quote, { org = null, type = 'trip', options = {} } =
     return `<div class="dayblk">
       <div class="dayhead"><b>${dayLabel}</b><span class="daydate">${esc(dateLabel)}</span> : <span class="daytitle">${esc(d.title || '')}</span></div>
       ${body}
+      ${dayIncludedHtml(d)}
     </div>`;
   }).join('');
 

@@ -7,7 +7,7 @@ import { orgIdentity, orgBank } from './orgIdentity.js';
 // setting: nothing here identifies a company.
 const DEFAULT_ADVANCE_PERCENT = 50;
 import { quotationCoverIcon } from './quotationCoverIcons.js';
-import { sectionOn } from './quotationOptions.js';
+import { sectionOn, dayIncluded, dayIncludedHtml } from './quotationOptions.js';
 import { resolveQuotationTheme, themeCss } from '../utils/quotationTheme.js';
 
 // Local files under server/src/assets embedded as data URIs (badges, logos...).
@@ -668,6 +668,7 @@ export function quotationHtml(q, org = null) {
       </div>
       <div class="tlwrap">${on('hotels') ? hotelRows : ''}${ferryRows}${otherRows}${lineRow}</div>
       ${sight ? `<div class="tlextra">${sight}</div>` : ''}
+      ${dayIncluded(d).length ? `<div class="tlextra">${dayIncludedHtml(d)}</div>` : ''}
     </div>`;
   }).join('');
 
