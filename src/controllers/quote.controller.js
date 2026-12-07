@@ -158,7 +158,12 @@ export const cloneQuote = asyncHandler(async (req, res) => {
 export const getQuote = asyncHandler(async (req, res) => {
   const quote = await Quote.findById(req.params.id)
     .populate(POPULATE)
-    .populate({ path: 'query', select: 'queryNumber referenceId guest destinations nights startDate pax', populate: { path: 'destinations', select: 'name' } });
+    // owner: the trip's sales person, named in the sales-team copy of the Share Package message.
+    .populate({
+      path: 'query',
+      select: 'queryNumber referenceId guest destinations nights startDate pax owner',
+      populate: [{ path: 'destinations', select: 'name' }, { path: 'owner', select: 'name phone email' }],
+    });
   if (!quote) throw ApiError.notFound('Quote not found');
   return ok(res, quote);
 });
@@ -655,8 +660,15 @@ export const emailQuote = asyncHandler(async (req, res) => {
 export const shareEmail = asyncHandler(async (req, res) => {
   const quote = await loadFullQuote(req.params.id);
   const obj = quote.toObject();
-  const to = req.body.email || obj.query?.guest?.email;
-  if (!to) throw ApiError.badRequest('No recipient — guest has no email on file and none was provided');
+  // internal: the sales-team copy, with cost and margin. It goes only to the address typed in,
+  // never falls back to the guest's, and does not mark the quote as sent to the customer.
+  const internal = req.body.internal === true;
+  const to = internal ? String(req.body.email || '').trim() : req.body.email || obj.query?.guest?.email;
+  if (!to) {
+    throw ApiError.badRequest(internal
+      ? 'Enter the team member\'s email for the sales-team copy'
+      : 'No recipient — guest has no email on file and none was provided');
+  }
   const html = String(req.body.html || '').trim();
   if (!html) throw ApiError.badRequest('Nothing to send');
 
@@ -669,12 +681,14 @@ export const shareEmail = asyncHandler(async (req, res) => {
 
   await sendMail({
     to,
-    subject: req.body.subject || `Your Tour Package #${quote.quoteNumber}`,
+    subject: req.body.subject || (internal
+      ? `Sales brief: Trip ${quote.query?.referenceId || quote.query?.queryNumber || ''} · Quote #${quote.quoteNumber} (internal)`
+      : `Your Tour Package #${quote.quoteNumber}`),
     html,
     attachments,
   });
 
-  if (quote.status === 'draft') {
+  if (!internal && quote.status === 'draft') {
     quote.status = 'sent';
     await quote.save();
   }
@@ -692,19 +706,28 @@ export const shareWhatsApp = asyncHandler(async (req, res) => {
   if (!quote) throw ApiError.notFound('Quote not found');
 
   const guest = quote.query?.guest || {};
-  const phone = req.body.phone || (guest.phones?.[0] && `${guest.phones[0].countryCode || '91'}${guest.phones[0].number || ''}`);
+  // internal: the sales-team copy (cost, margin). Sent only to the number given — never the
+  // guest's by default — and it does not count as the quote being sent to the customer.
+  const internal = req.body.internal === true;
+  const phone = internal
+    ? String(req.body.phone || '').trim()
+    : req.body.phone || (guest.phones?.[0] && `${guest.phones[0].countryCode || '91'}${guest.phones[0].number || ''}`);
+  if (internal && !phone) throw ApiError.badRequest('Enter the team member\'s WhatsApp number for the sales-team copy');
   const text = String(req.body.text || '').trim();
   if (!text) throw ApiError.badRequest('Nothing to send');
 
   // This organization's own linked number, so the guest hears from the company they enquired with.
   const sessionId = env.whatsapp.provider === 'openwa' ? await resolveSessionId() : undefined;
-  const common = { phone, name: guest.name, sessionId };
+  const common = { phone, name: internal ? 'Team' : guest.name, sessionId };
+  const markSent = async () => {
+    if (!internal && quote.status === 'draft') { quote.status = 'sent'; await quote.save(); }
+  };
 
   // Without this the message said "a detailed PDF itinerary is attached" and nothing was ever
   // attached — the guest was told to look for a file that did not exist.
   if (!req.body.attachPdf) {
     const result = await sendWhatsAppText({ ...common, text });
-    if (quote.status === 'draft') { quote.status = 'sent'; await quote.save(); }
+    await markSent();
     return ok(res, { sent: true, pdf: false, ...result });
   }
 
@@ -734,10 +757,7 @@ export const shareWhatsApp = asyncHandler(async (req, res) => {
     caption: captionFits ? text : `Quotation ${quote.quoteNumber || ''}`.trim(),
   });
 
-  if (quote.status === 'draft') {
-    quote.status = 'sent';
-    await quote.save();
-  }
+  await markSent();
   return ok(res, { sent: true, pdf: true, filename, ...result });
 });
 
