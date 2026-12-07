@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { protect, can } from '../middleware/auth.js';
-import { OrgProfile } from '../models/OrgProfile.js';
+import { OrgProfile, POLICY_KINDS, POLICY_DOCS } from '../models/OrgProfile.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok } from '../utils/apiResponse.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -43,6 +43,33 @@ async function hostImage(value, { publicId, folder } = {}) {
     console.warn(`[cloudinary] upload failed for ${publicId || folder}: ${err.message} — storing inline`);
     return value;
   }
+}
+
+const MAX_POLICIES = 20;
+const MAX_POLICY_CHARS = 20000;
+
+/** Validates the Terms & Policies list. Rows with neither a title nor text are dropped, so an
+ *  empty row the user added and never filled does not block the save. */
+function cleanPolicies(input) {
+  if (!Array.isArray(input)) throw ApiError.badRequest('Invalid policies');
+  const rows = input.filter((p) => p && (String(p.title || '').trim() || String(p.body || '').trim()));
+  if (rows.length > MAX_POLICIES) throw ApiError.badRequest(`At most ${MAX_POLICIES} policies`);
+  return rows.map((p, i) => {
+    const title = String(p.title || '').trim().slice(0, 120);
+    if (!title) throw ApiError.badRequest(`Policy ${i + 1} needs a title`);
+    const body = String(p.body || '').replace(/\r\n/g, '\n').trim();
+    if (body.length > MAX_POLICY_CHARS) throw ApiError.badRequest(`"${title}" is too long (max ${MAX_POLICY_CHARS} characters)`);
+    const showOn = {};
+    for (const d of POLICY_DOCS) showOn[d] = Boolean(p.showOn?.[d]);
+    return {
+      ...(p._id && /^[a-f0-9]{24}$/i.test(String(p._id)) ? { _id: p._id } : {}),
+      kind: POLICY_KINDS.includes(p.kind) ? p.kind : 'other',
+      title,
+      body,
+      showOn,
+      order: i,
+    };
+  });
 }
 
 /** Validates and normalizes the quotation block. Throws a message an agent can act on rather
@@ -233,6 +260,7 @@ router.put('/', can('settings.edit'), asyncHandler(async (req, res) => {
   // editing it. The same endpoint saves images, address lists and quotation settings, so
   // demanding a GSTIN on every call would lock an agency that has not supplied one yet out of
   // every unrelated setting on the page.
+  if ('policies' in patch) patch.policies = cleanPolicies(patch.policies);
   if ('gstin' in patch) {
     patch.gstin = cleanGstin(patch.gstin, { required: true, label: 'GSTIN' });
   }

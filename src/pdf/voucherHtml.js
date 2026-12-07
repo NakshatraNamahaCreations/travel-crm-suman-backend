@@ -182,7 +182,7 @@ export function voucherHtml(quote, { org = null, type = 'trip', options = {} } =
   /* ---- terms & conditions ---- */
   const tncHtml = tnc ? `
     ${bandRow('Terms and Conditions')}
-    ${resolveTerms(org).map((sec) => `
+    ${resolveTerms(org, { doc: 'voucher' }).map((sec) => `
       <div class="tncsec">
         <p class="tnchead">${esc(sec.heading)}</p>
         ${sec.intro ? `<p class="li">${esc(sec.intro)}</p>` : ''}

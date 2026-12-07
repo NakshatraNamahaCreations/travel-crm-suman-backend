@@ -89,7 +89,32 @@ export function resolveColors(org) {
  * never edited them — an empty stored array is NOT a fallback, because deleting every section
  * is a deliberate choice and must be honoured.
  */
-export function resolveTerms(org) {
+export function resolveTerms(org, { doc = 'quotation' } = {}) {
+  return [...templateTerms(org), ...resolvePolicies(org, doc)];
+}
+
+/**
+ * The company's Terms & Policies (Settings › Terms & Policies) that print on this kind of
+ * document ('quotation' | 'invoice' | 'voucher'), as term sections: one point per line.
+ */
+export function resolvePolicies(org, doc) {
+  const list = org?.policies;
+  if (!Array.isArray(list)) return [];
+  return [...list]
+    .filter((p) => p?.showOn?.[doc] && !isBlank(p.title) && !isBlank(p.body))
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((p) => ({
+      heading: String(p.title).trim(),
+      intro: '',
+      boxTitle: '',
+      items: String(p.body)
+        .split(/\r?\n/)
+        .map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)])\s+/, '').trim())
+        .filter(Boolean),
+    }));
+}
+
+function templateTerms(org) {
   const stored = org?.quotation?.terms;
   // A tenant who has written no terms prints none. The static config held one real
   // agency's fourteen sections, which another agency must not issue under its own name.

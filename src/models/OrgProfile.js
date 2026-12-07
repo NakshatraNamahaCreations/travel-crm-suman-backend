@@ -73,6 +73,26 @@ const quoteTermsSchema = new mongoose.Schema(
   { _id: true }
 );
 
+// A company's own policy texts (Settings › Terms & Policies): terms and conditions,
+// cancellation, payment, refund, or any other policy it names itself. Each one says which
+// documents print it. The body is plain text; every non-empty line prints as one point.
+export const POLICY_KINDS = ['terms', 'cancellation', 'payment', 'refund', 'other'];
+export const POLICY_DOCS = ['quotation', 'invoice', 'voucher'];
+const policySchema = new mongoose.Schema(
+  {
+    kind: { type: String, enum: POLICY_KINDS, default: 'other' },
+    title: { type: String, trim: true, required: true },
+    body: { type: String, trim: true },
+    showOn: {
+      quotation: { type: Boolean, default: true },
+      invoice: { type: Boolean, default: false },
+      voucher: { type: Boolean, default: false },
+    },
+    order: { type: Number, default: 0 },
+  },
+  { _id: true }
+);
+
 const orgProfileSchema = new mongoose.Schema(
   {
     organization: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', required: true, unique: true },
@@ -102,6 +122,8 @@ const orgProfileSchema = new mongoose.Schema(
     contactAddresses: [addressSchema],
     billingAddresses: [addressSchema],
     bankAccounts: [bankAccountSchema],
+    // Unset until the company saves the Terms & Policies page; nothing prints until then.
+    policies: { type: [policySchema], default: undefined },
 
     // How this organization's quotation PDF looks. Every field is optional: anything left
     // unset falls back to the static config the document used before this existed, so an

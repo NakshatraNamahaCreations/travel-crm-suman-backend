@@ -1,4 +1,5 @@
 import { orgIdentity, orgBank } from './orgIdentity.js';
+import { policiesHtml } from './policiesHtml.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const inr = (n) => `INR ${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -141,6 +142,7 @@ export function proformaHtml(inv, org = null) {
   </div>` : ''}
   ${inv.specialNotes ? `<div class="notes"><div class="lab">SPECIAL NOTES</div><p>${esc(inv.specialNotes).replace(/\n/g, '<br/>')}</p></div>` : ''}
   ${inv.terms ? `<div class="notes"><div class="lab">TERMS AND CONDITIONS</div><p>${esc(inv.terms).replace(/\n/g, '<br/>')}</p></div>` : ''}
+  ${policiesHtml(org, 'invoice')}
   <div class="foot">This is a computer generated document. No signature required.</div>
   ${footerBanner ? `<img class="footbanner" src="${footerBanner}"/>` : ''}
   </body></html>`;

@@ -1,5 +1,6 @@
 import { orgIdentity } from './orgIdentity.js';
 import { amountInWords } from './proformaHtml.js';
+import { policiesHtml } from './policiesHtml.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const inr = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -134,5 +135,6 @@ export function gstInvoiceHtml(inv, org = null) {
       </div>
     </div>
   </div>
+  ${policiesHtml(org, 'invoice')}
   </body></html>`;
 }
