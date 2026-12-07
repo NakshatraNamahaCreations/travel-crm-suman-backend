@@ -363,6 +363,14 @@ export const uploadQueriesCsv = asyncHandler(async (req, res) => {
           phones,
         },
         comments: r.comments ? String(r.comments).trim() : undefined,
+        // Shows as "Excel / Google Sheet" on Lead Sources instead of "Direct / Unknown".
+        attribution: {
+          channel: 'import',
+          firstChannel: 'import',
+          lastChannel: 'import',
+          tracked: true,
+          formName: `File upload: ${String(req.file.originalname || 'file').slice(0, 80)}`,
+        },
       });
       createdNumbers.push(q.queryNumber);
     } catch (e) {

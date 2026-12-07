@@ -20,8 +20,8 @@ const MAX_TEXT = 2000;
 const clip = (v, n = MAX_TEXT) => String(v ?? '').slice(0, n).trim();
 const escapeRx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const CHANNEL_FOR_TYPE = { google_ads: 'google_ads', meta: 'meta_ads' };
-const LABEL_FOR_TYPE = { google_ads: 'Google Ads lead form', meta: 'Meta lead form', api: 'API integration' };
+const CHANNEL_FOR_TYPE = { google_ads: 'google_ads', meta: 'meta_ads', google_sheet: 'import' };
+const LABEL_FOR_TYPE = { google_ads: 'Google Ads lead form', meta: 'Meta lead form', api: 'API integration', google_sheet: 'Google Sheet' };
 
 /** Splits a submitted phone into the country code and number the guest schema expects. */
 export function splitPhone(raw) {
@@ -86,8 +86,8 @@ export async function createIntegrationLead(integration, lead) {
       ? 'google'
       : integration.type === 'meta'
         ? (lead.platform === 'ig' ? 'instagram' : 'facebook')
-        : clip(lead.utmSource, 80) || 'api',
-    medium: integration.type === 'api' ? clip(lead.utmMedium, 80) || 'api' : 'lead_form',
+        : integration.type === 'google_sheet' ? 'google_sheet' : clip(lead.utmSource, 80) || 'api',
+    medium: integration.type === 'api' ? clip(lead.utmMedium, 80) || 'api' : integration.type === 'google_sheet' ? 'import' : 'lead_form',
     campaign: clip(lead.campaign, 200) || undefined,
     campaignId: clip(lead.campaignId, 80) || undefined,
     content: clip(lead.adName || lead.adId, 200) || undefined,

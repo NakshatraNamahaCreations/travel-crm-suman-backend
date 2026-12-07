@@ -2,6 +2,7 @@ import app from './app.js';
 import { env } from './config/env.js';
 import { connectDB } from './config/db.js';
 import { startMetaAutoSync } from './utils/metaSync.js';
+import { startSheetAutoSync } from './utils/sheetSync.js';
 import { startPaymentReminders } from './utils/paymentReminders.js';
 
 async function start() {
@@ -19,6 +20,7 @@ async function start() {
     console.log(`[server] API listening on http://localhost:${env.port} (${env.nodeEnv})`);
     // Every 10 minutes: pull new Meta lead-form leads for connected Pages (webhook safety net).
     startMetaAutoSync();
+    startSheetAutoSync();
     // Every 30 minutes (9 am – 8 pm IST): WhatsApp "payment due" / "payment overdue" reminders.
     startPaymentReminders();
   });

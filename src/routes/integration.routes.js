@@ -4,7 +4,7 @@ import { authorize, can } from '../middleware/auth.js';
 import {
   listIntegrations, getIntegration, createIntegration, updateIntegration, removeIntegration,
   rotateIntegration, listIntegrationLeads,
-  metaConnectUrl, metaRefresh, metaTogglePage, metaSync,
+  metaConnectUrl, metaRefresh, metaTogglePage, metaSync, sheetPreview, sheetSync,
 } from '../controllers/integration.controller.js';
 import {
   googleLead, metaVerify, metaLead, metaOAuthCallback,
@@ -18,6 +18,7 @@ const edit = [authorize('admin', 'manager'), can('leads.edit')];
 
 integrationRoutes.get('/', read, listIntegrations);
 integrationRoutes.post('/', edit, createIntegration);
+integrationRoutes.post('/sheet/preview', edit, sheetPreview);
 integrationRoutes.get('/:id', read, getIntegration);
 integrationRoutes.get('/:id/leads', read, listIntegrationLeads);
 integrationRoutes.patch('/:id', edit, updateIntegration);
@@ -27,6 +28,7 @@ integrationRoutes.get('/:id/meta/connect-url', edit, metaConnectUrl);
 integrationRoutes.post('/:id/meta/refresh', edit, metaRefresh);
 integrationRoutes.patch('/:id/meta/pages/:pageId', edit, metaTogglePage);
 integrationRoutes.post('/:id/meta/sync', edit, metaSync);
+integrationRoutes.post('/:id/sheet/sync', edit, sheetSync);
 
 // PUBLIC receivers, mounted under /public outside the auth wall. The token is the credential.
 // Limits are per IP; Google's and Meta's delivery servers are few, so these are generous.

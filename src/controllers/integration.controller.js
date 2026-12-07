@@ -10,11 +10,13 @@ import {
   makeOAuthState, metaRedirectUri, panelOrigin, refreshMetaPages,
 } from '../utils/metaConnect.js';
 import { syncMetaIntegration } from '../utils/metaSync.js';
+import { parseSheetLink, fetchSheetRows, rowToLead, rowKey, syncSheetIntegration } from '../utils/sheetSync.js';
+import { runWithTenant } from '../tenant/context.js';
 
 // Settings side of lead-platform integrations (Leads › Integrations). Runs inside the tenant
 // wall, so every query below is scoped to the caller's organization by the tenant plugin.
 
-const LABELS = { google_ads: 'Google Ads Lead Form', meta: 'Meta (FB/Insta) Page Leads', api: 'API Integration' };
+const LABELS = { google_ads: 'Google Ads Lead Form', meta: 'Meta (FB/Insta) Page Leads', api: 'API Integration', google_sheet: 'Google Sheet / Drive' };
 const DAY = 86400000;
 
 const isLocalBase = () => /\/\/(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.)/.test(env.publicBaseUrl);
@@ -60,6 +62,17 @@ function shape(doc, { withSecrets = false } = {}) {
       lastSyncAt: m.lastSyncAt,
       // Legacy manual-token connection.
       legacyPage: m.pageName ? { id: m.pageId, name: m.pageName } : undefined,
+    };
+  }
+  if (d.type === 'google_sheet') {
+    const s = d.sheet || {};
+    out.sheet = {
+      url: s.url,
+      kind: s.kind,
+      lastSyncAt: s.lastSyncAt,
+      lastRowCount: s.lastRowCount,
+      lastError: s.lastError,
+      headers: s.headers || [],
     };
   }
   return out;
@@ -121,7 +134,50 @@ export const getIntegration = asyncHandler(async (req, res) => {
   return ok(res, shape(doc, { withSecrets: true }));
 });
 
-// POST /api/integrations  { type, name, description?, defaults?, meta?: { appId, appSecret } }
+const sheetError = (e) => {
+  if (e.status === 400) return ApiError.badRequest(e.message);
+  if (e.status === 502) return ApiError.badGateway(e.message);
+  return e;
+};
+
+/** Checks a pasted link can be read, and shows how the first rows will come in. */
+async function previewSheet(url) {
+  const link = parseSheetLink(url);
+  const { rows, headers } = await fetchSheetRows(link.fetchUrl);
+  const leads = rows.map(rowToLead).filter((l) => rowKey(l));
+  const mapped = {};
+  for (const l of leads.slice(0, 50)) for (const f of ['name', 'phone', 'email', 'destination', 'startDate', 'nights', 'adults', 'children', 'city', 'message']) if (l[f] != null && l[f] !== '') mapped[f] = true;
+  return {
+    link,
+    preview: {
+      headers,
+      rowCount: leads.length,
+      withoutContact: leads.filter((l) => !l.phone && !l.email).length,
+      mappedFields: Object.keys(mapped),
+      sample: leads.slice(0, 3).map((l) => ({ name: l.name, phone: l.phone, email: l.email, destination: l.destination, startDate: l.startDate })),
+    },
+  };
+}
+
+// POST /api/integrations/sheet/preview  { url } — "Check link" before saving.
+export const sheetPreview = asyncHandler(async (req, res) => {
+  try {
+    const { preview } = await previewSheet(req.body?.url);
+    return ok(res, preview);
+  } catch (e) { throw sheetError(e); }
+});
+
+// POST /api/integrations/:id/sheet/sync — read the sheet now.
+export const sheetSync = asyncHandler(async (req, res) => {
+  const doc = await load(req.params.id, '_id type name organization sheet defaults isActive');
+  if (doc.type !== 'google_sheet') throw ApiError.badRequest('Not a Google Sheet integration');
+  try {
+    return ok(res, await syncSheetIntegration(doc));
+  } catch (e) { throw sheetError(e); }
+});
+
+// POST /api/integrations  { type, name, description?, defaults?, meta?: { appId, appSecret },
+//   sheet?: { url, importExisting } }
 export const createIntegration = asyncHandler(async (req, res) => {
   const b = req.body || {};
   const type = String(b.type || '');
@@ -134,8 +190,21 @@ export const createIntegration = asyncHandler(async (req, res) => {
     applyMeta(doc, b);
     if (!doc.meta.appId || !doc.meta.appSecret) throw ApiError.badRequest('App ID and App Secret are required');
   }
+  if (type === 'google_sheet') {
+    let link;
+    try { ({ link } = await previewSheet(b.sheet?.url)); } catch (e) { throw sheetError(e); }
+    doc.sheet = { url: String(b.sheet.url).trim().slice(0, 1000), fetchUrl: link.fetchUrl, kind: link.kind };
+  }
   applyCommon(doc, b);
   await doc.save();
+  if (type === 'google_sheet') {
+    // First read straight away: import the rows already there, or just remember them so only
+    // rows added from now on become leads.
+    const markOnly = b.sheet?.importExisting === false;
+    const first = await runWithTenant(doc.organization, () => syncSheetIntegration(doc, { markOnly })).catch((e) => ({ error: e.message }));
+    const fresh = await load(doc._id);
+    return created(res, { ...shape(fresh, { withSecrets: true }), firstSync: first });
+  }
   return created(res, shape(doc, { withSecrets: true }));
 });
 
@@ -145,6 +214,14 @@ export const updateIntegration = asyncHandler(async (req, res) => {
   const b = req.body || {};
   applyCommon(doc, b);
   if (doc.type === 'meta') applyMeta(doc, b);
+  if (doc.type === 'google_sheet' && typeof b.sheet?.url === 'string' && b.sheet.url.trim() !== doc.sheet?.url) {
+    let link;
+    try { ({ link } = await previewSheet(b.sheet.url)); } catch (e) { throw sheetError(e); }
+    doc.sheet.url = b.sheet.url.trim().slice(0, 1000);
+    doc.sheet.fetchUrl = link.fetchUrl;
+    doc.sheet.kind = link.kind;
+    doc.sheet.lastError = undefined;
+  }
   await doc.save();
   return ok(res, shape(doc, { withSecrets: true }));
 });

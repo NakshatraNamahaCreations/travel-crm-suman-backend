@@ -10,7 +10,7 @@ import { tenantPlugin } from '../tenant/tenantPlugin.js';
 // so it is looked up globally (no tenant context) and everything after the lookup runs inside
 // the organization the row belongs to.
 
-export const INTEGRATION_TYPES = ['google_ads', 'meta'];
+export const INTEGRATION_TYPES = ['google_ads', 'meta', 'google_sheet'];
 // 'api' (Custom API) was removed; kept here only so rows created before then stay readable.
 const STORED_TYPES = [...INTEGRATION_TYPES, 'api'];
 
@@ -80,6 +80,21 @@ const integrationSchema = new mongoose.Schema(
       pageId: { type: String, trim: true },
       pageName: { type: String, trim: true },
       lastSyncAt: { type: Date },
+    },
+
+    // Google Sheet / Drive file: a link the company shares ("Anyone with the link can view").
+    // The sheet is read every few minutes and each new row becomes a lead. See utils/sheetSync.js.
+    sheet: {
+      url: { type: String, trim: true }, // as pasted
+      fetchUrl: { type: String, trim: true }, // the CSV / download address derived from it
+      kind: { type: String, enum: ['sheets', 'published', 'drive'] },
+      lastSyncAt: { type: Date },
+      lastRowCount: { type: Number },
+      lastError: { type: String, trim: true },
+      headers: { type: [String], default: undefined },
+      // Short hashes of rows already handled (imported, merged, or skipped on purpose), so a row
+      // is only ever turned into a lead once however often the sheet is read.
+      seen: { type: [String], select: false, default: undefined },
     },
 
     // Applied to every lead this integration creates.
