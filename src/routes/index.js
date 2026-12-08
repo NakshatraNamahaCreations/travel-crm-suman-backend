@@ -41,6 +41,8 @@ import whatsappTemplateRoutes from './whatsappTemplate.routes.js';
 import whatsappConnectionRoutes from './whatsappConnection.routes.js';
 import hotelNoteRoutes from './hotelNote.routes.js';
 import uploadRoutes from './upload.routes.js';
+import approvalRoutes from './approval.routes.js';
+import { approvalGate } from '../middleware/approvalGate.js';
 import { cityRoutes, stateRoutes } from './location.routes.js';
 import {
   hotelRoutes,
@@ -83,6 +85,9 @@ router.use('/share-links', shareLinkRoutes);
 // Everything below runs inside the caller's tenant context — tenantPlugin
 // scopes every DB query to req.user's organization (owners are rejected).
 router.use(protect, tenantContext);
+// Non-admin edits and deletes need an admin's code first (middleware/approvalGate.js).
+router.use(approvalGate);
+router.use('/approvals', approvalRoutes);
 
 router.use('/users', userRoutes);
 router.use('/teams', teamRoutes);

@@ -78,27 +78,33 @@ function touchLastSeen(user) {
 }
 
 // Restricts a route to one or more roles. Usage: authorize('admin', 'manager')
-export const authorize =
-  (...roles) =>
-  (req, res, next) => {
+// Each check carries what it checks (_roles / _perm), so the approval gate can tell ahead of
+// time that a request will be refused anyway and not ask an admin for a code for nothing.
+export const authorize = (...roles) => {
+  const check = (req, res, next) => {
     if (!req.user) return next(ApiError.unauthorized());
     if (!roles.includes(req.user.role)) {
       return next(ApiError.forbidden(`Requires role: ${roles.join(' or ')}`));
     }
     next();
   };
+  check._roles = roles;
+  return check;
+};
 
 // Restricts a route to users holding a fine-grained permission key.
 // Usage: can('payments.cancel'). Resolves role defaults + per-user overrides.
-export const can =
-  (key) =>
-  (req, res, next) => {
+export const can = (key) => {
+  const check = (req, res, next) => {
     if (!req.user) return next(ApiError.unauthorized());
     if (!userCan(req.user, key, req.organization?.rolePermissions)) {
       return next(ApiError.forbidden(`You don't have permission to perform this action (${key})`));
     }
     next();
   };
+  check._perm = key;
+  return check;
+};
 
 // Refuses a route when the caller's organization holds none of the modules
 // that own it. Pass several keys for a route shared by modules (e.g. reports,

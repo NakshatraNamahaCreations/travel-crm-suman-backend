@@ -173,6 +173,22 @@ export const updateOrganization = asyncHandler(async (req, res) => {
   return ok(res, orgSummary(org));
 });
 
+// PATCH /api/owner/organizations/:id/users/:userId/status  { isActive }
+// The owner can switch a company's user back on, e.g. an admin who disabled themselves.
+export const setOrgUserStatus = asyncHandler(async (req, res) => {
+  const isActive = !!req.body?.isActive;
+  const filter = { _id: req.params.userId, organization: req.params.id };
+  const target = await User.findOne(filter).select('+isActive role').setOptions({ skipTenant: true });
+  if (!target) throw ApiError.notFound('User not found in this company');
+  if (!isActive && target.role === 'admin' && target.isActive !== false) {
+    const admins = await User.countDocuments({ organization: req.params.id, role: 'admin', isActive: { $ne: false } })
+      .setOptions({ skipTenant: true });
+    if (admins <= 1) throw ApiError.badRequest('This is the company\'s only active admin');
+  }
+  await User.updateOne(filter, { $set: { isActive } }).setOptions({ skipTenant: true });
+  return ok(res, { _id: target._id, isActive });
+});
+
 // POST /api/owner/organizations/:id/subscription — record an offline payment
 // and extend the subscription. Extends from the current expiry while still
 // active, from today when lapsed.

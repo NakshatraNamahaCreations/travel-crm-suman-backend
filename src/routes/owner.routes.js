@@ -5,6 +5,7 @@ import {
   createOrganization,
   getOrganization,
   updateOrganization,
+  setOrgUserStatus,
   recordSubscriptionPayment,
   listPlans,
   createPlan,
@@ -31,6 +32,7 @@ router.post('/organizations', createOrganization);
 router.get('/organizations/:id', getOrganization);
 router.patch('/organizations/:id', updateOrganization);
 router.post('/organizations/:id/subscription', recordSubscriptionPayment);
+router.patch('/organizations/:id/users/:userId/status', setOrgUserStatus);
 
 // A company's own WhatsApp number, linked by the owner on its behalf. Each runs inside that
 // company's tenant context, so the session belongs to it and not to the platform.

@@ -108,13 +108,23 @@ export const updateUser = asyncHandler(async (req, res) => {
 });
 
 // PATCH /api/users/:id/status  — activate / deactivate
+// Disabling is refused when it would lock the company out: your own account, the platform
+// owner, or the last active admin.
 export const setUserStatus = asyncHandler(async (req, res) => {
-  const user = await User.findByIdAndUpdate(
-    req.params.id,
-    { isActive: !!req.body.isActive },
-    { new: true }
-  );
-  if (!user) throw ApiError.notFound('User not found');
+  const isActive = !!req.body.isActive;
+  const target = await User.findById(req.params.id).select('+isActive role');
+  if (!target) throw ApiError.notFound('User not found');
+  if (!isActive) {
+    if (String(target._id) === String(req.user._id)) {
+      throw ApiError.badRequest('You cannot disable your own account');
+    }
+    if (target.role === 'owner') throw ApiError.forbidden('The platform owner cannot be disabled');
+    if (target.role === 'admin' && target.isActive !== false) {
+      const admins = await User.countDocuments({ role: 'admin', isActive: { $ne: false } });
+      if (admins <= 1) throw ApiError.badRequest('This is the only active admin — make another user admin first');
+    }
+  }
+  const user = await User.findByIdAndUpdate(req.params.id, { isActive }, { new: true });
   return ok(res, user);
 });
 

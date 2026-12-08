@@ -6,7 +6,7 @@ const notificationSchema = new mongoose.Schema(
     recipient:  { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     type: {
       type: String,
-      enum: ['booking_created', 'payment_received', 'comment_added', 'query_assigned', 'instalment_due', 'booking_status', 'quote_accepted'],
+      enum: ['booking_created', 'payment_received', 'comment_added', 'query_assigned', 'instalment_due', 'booking_status', 'quote_accepted', 'approval_request'],
       required: true,
     },
     title: { type: String, required: true, trim: true },
