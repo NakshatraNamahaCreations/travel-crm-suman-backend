@@ -16,7 +16,7 @@
 
 import { resolveQuotationTheme, themeCss, readableOn, shade } from '../utils/quotationTheme.js';
 import { orgIdentity, orgBank } from './orgIdentity.js';
-import { sectionOn, dayIncluded, dayIncludedHtml } from './quotationOptions.js';
+import { sectionOn, dayIncluded, dayIncludedHtml, dayExtras, daySubtitleHtml, dayExtrasHtml } from './quotationOptions.js';
 
 /* ------------------------------ small helpers ------------------------------ */
 
@@ -83,6 +83,7 @@ export function quotationPremiumHtml(q, org = null) {
 
   const theme = resolveQuotationTheme(org, {
     destinationIds: (q.query?.destinations || []).map((d) => d?._id || d),
+    destinations: q.query?.destinations || [],
     names: [...destNames, ...cities, pkg.name].filter(Boolean),
   });
   const cover = theme.banner?.image && /^(https?:|data:)/i.test(theme.banner.image) ? theme.banner.image : '';
@@ -207,7 +208,9 @@ export function quotationPremiumHtml(q, org = null) {
     const svc = [
       ...transports.filter((t) => onDay(t, n)).map((t) => t.serviceType || t.serviceLocation),
       ...activities.filter((a) => onDay(a, n)).map((a) => a.name),
-    ].filter(Boolean);
+    ].filter(Boolean)
+      // A tag that only repeats the day's title (or a stop already listed under it) says nothing new.
+      .filter((s) => ![d.title, ...(d.extras || []).map((x) => x.title)].some((t) => t && String(t).trim().toLowerCase() === String(s).trim().toLowerCase()));
     const body = plain(d.description || d.sightseeing);
     return `
       <article class="day">
@@ -217,7 +220,9 @@ export function quotationPremiumHtml(q, org = null) {
             <h3>${esc(d.title || `Day ${n}`)}</h3>
             ${date ? `<time>${fmtDayMon(date)}</time>` : ''}
           </div>
+          ${daySubtitleHtml(d)}
           ${body ? `<p>${esc(body)}</p>` : ''}
+          ${dayExtrasHtml(d)}
           ${svc.length ? `<div class="chips">${uniq(svc).map((s) => `<span class="chip">${esc(s)}</span>`).join('')}</div>` : ''}
           ${dayIncludedHtml(d)}
         </div>
@@ -296,10 +301,10 @@ export function quotationPremiumHtml(q, org = null) {
           </table>` : ''}
           ${(s.items || []).length ? `<ul>${s.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
         </div>`).join('')}
-    </div>`, { breakBefore: true });
-  // Terms do start a fresh sheet. Letting them flow on was tried and cost a whole extra page:
-  // the clause blocks cannot split, so they shuffled down one at a time and pushed the closing
-  // onto a seventh sheet. A clean start here is both tidier and shorter.
+    </div>`);
+  // Terms flow on after the sections above. They used to sit in a one-column multicol box,
+  // which Chrome could not split cleanly between pages: it left a heading alone at the foot of
+  // one page and pushed the closing onto a sheet of its own.
 
   /* ------------------------------- closing ------------------------------- */
 
@@ -442,9 +447,11 @@ h1, h2, h3 { font-family: 'Fraunces', Georgia, serif; font-weight: 600; line-hei
 .cp-x { font-size: 8pt; opacity: 0.86; margin-top: 2px; }
 
 /* ============================ sections ============================ */
-.sec { padding-top: 11mm; break-inside: auto; }
-.sec + .sec { padding-top: 10mm; }
-.sec-h { margin-bottom: 6mm; break-after: avoid; page-break-after: avoid; }
+.sec { padding-top: 8mm; break-inside: auto; }
+.sec + .sec { padding-top: 8mm; }
+/* The eyebrow and its heading travel together: never the label at the foot of one page and
+   the heading at the top of the next. */
+.sec-h { margin-bottom: 5mm; break-inside: avoid; page-break-inside: avoid; break-after: avoid; page-break-after: avoid; }
 .eyebrow { font-size: 7.4pt; letter-spacing: 0.22em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
 .sec-h h2 { font-size: 20pt; margin-top: 3px; color: var(--brand-dk); }
 .sec-h::after { content: ''; display: block; width: 46px; height: 2.5px; background: var(--accent); border-radius: 2px; margin-top: 9px; }
@@ -488,7 +495,7 @@ h1, h2, h3 { font-family: 'Fraunces', Georgia, serif; font-weight: 600; line-hei
 
 /* ---------- itinerary ---------- */
 .days { position: relative; }
-.day { display: flex; gap: 14px; break-inside: avoid; page-break-inside: avoid; padding-bottom: 7mm; }
+.day { display: flex; gap: 14px; break-inside: avoid; page-break-inside: avoid; padding-bottom: 5mm; }
 .day-rail { position: relative; width: 26px; flex-shrink: 0; }
 .day-no {
   width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: var(--on-brand);
@@ -541,7 +548,6 @@ h1, h2, h3 { font-family: 'Fraunces', Georgia, serif; font-weight: 600; line-hei
 .pay-note { flex: 1; background: var(--tint); border-radius: 10px; padding: 11px 14px; font-size: 9.2pt; color: var(--muted); }
 
 /* ---------- terms ---------- */
-.terms { column-count: 1; }
 .term { break-inside: avoid; page-break-inside: avoid; margin-bottom: 6mm; }
 .term h3 { font-size: 11pt; color: var(--brand-dk); margin-bottom: 4px; }
 .term p { font-size: 9.4pt; color: var(--muted); margin-bottom: 5px; }

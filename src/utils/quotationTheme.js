@@ -85,12 +85,24 @@ export function resolveColors(org) {
 }
 
 /**
- * Terms & Conditions sections, in order. Falls back to the static config when the tenant has
- * never edited them — an empty stored array is NOT a fallback, because deleting every section
- * is a deliberate choice and must be honoured.
+ * Terms & Conditions sections, in order. They come only from Settings › Terms & Policies and
+ * from the trip's destinations (Settings › Destinations); the quotation template no longer
+ * has terms of its own. A destination's policy of a named kind (its own cancellation policy,
+ * say) replaces the company's general one of that kind rather than printing both.
  */
-export function resolveTerms(org, { doc = 'quotation' } = {}) {
-  return [...templateTerms(org), ...resolvePolicies(org, doc)];
+export function resolveTerms(org, { doc = 'quotation', destinations = [] } = {}) {
+  const company = activePolicies(org?.policies, doc);
+  const own = [];
+  const seen = new Set();
+  for (const d of destinations || []) {
+    if (!d || typeof d !== 'object') continue;
+    const key = String(d._id || d.name);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    own.push(...activePolicies(d.policies, doc));
+  }
+  const replaced = new Set(own.map((p) => p.kind).filter((k) => k && k !== 'other'));
+  return [...company.filter((p) => !replaced.has(p.kind)), ...own].map(policySection);
 }
 
 /**
@@ -98,42 +110,34 @@ export function resolveTerms(org, { doc = 'quotation' } = {}) {
  * document ('quotation' | 'invoice' | 'voucher'), as term sections: one point per line.
  */
 export function resolvePolicies(org, doc) {
-  const list = org?.policies;
+  return activePolicies(org?.policies, doc).map(policySection);
+}
+
+function activePolicies(list, doc) {
   if (!Array.isArray(list)) return [];
   return [...list]
     .filter((p) => p?.showOn?.[doc] && !isBlank(p.title) && !isBlank(p.body))
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-    .map((p) => ({
-      heading: String(p.title).trim(),
-      intro: '',
-      boxTitle: '',
-      items: String(p.body)
-        .split(/\r?\n/)
-        .map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)])\s+/, '').trim())
-        .filter(Boolean),
-    }));
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 }
 
-function templateTerms(org) {
-  const stored = org?.quotation?.terms;
-  // A tenant who has written no terms prints none. The static config held one real
-  // agency's fourteen sections, which another agency must not issue under its own name.
-  if (!Array.isArray(stored)) return [];
-  return [...stored]
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-    .map((s) => ({
-      heading: s.heading || '',
-      intro: s.intro || '',
-      boxTitle: s.boxTitle || '',
-      table: s.table?.rows?.length ? { headers: s.table.headers || [], rows: s.table.rows } : undefined,
-      items: (s.items || []).filter((x) => !isBlank(x)),
-    }));
+function policySection(p) {
+  return {
+    heading: String(p.title).trim(),
+    intro: '',
+    boxTitle: '',
+    items: String(p.body)
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^\s*(?:[-*•·]|\d+[.)])\s+/, '').trim())
+      .filter(Boolean),
+  };
 }
 
-/** The booking-terms one-liner printed under the price. */
-export function resolveBookingTerms(org) {
-  const v = org?.quotation?.bookingTerms;
-  return isBlank(v) ? '' : String(v).trim();
+/**
+ * The one-line booking terms under the price belonged to the quotation template's own terms,
+ * which were removed (payment terms live in Terms & Policies). Layouts asking for it get ''.
+ */
+export function resolveBookingTerms() {
+  return '';
 }
 
 /** Normalizes the words a banner matches on. */
@@ -246,7 +250,7 @@ export function resolveQuotationTheme(org, trip) {
   return {
     colors: resolveColors(org),
     banner: pickBanner(org, trip),
-    terms: resolveTerms(org),
+    terms: resolveTerms(org, { destinations: trip?.destinations }),
     bookingTerms: resolveBookingTerms(org),
   };
 }

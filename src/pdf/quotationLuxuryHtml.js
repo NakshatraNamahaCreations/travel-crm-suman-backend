@@ -20,7 +20,7 @@
 
 import { resolveQuotationTheme, themeCss, readableOn, shade } from '../utils/quotationTheme.js';
 import { orgIdentity, orgBank } from './orgIdentity.js';
-import { sectionOn, dayIncluded, dayIncludedHtml } from './quotationOptions.js';
+import { sectionOn, dayIncluded, dayIncludedHtml, dayExtras, daySubtitleHtml, dayExtrasHtml } from './quotationOptions.js';
 
 /* ------------------------------ small helpers ------------------------------ */
 
@@ -67,6 +67,7 @@ export function quotationLuxuryHtml(q, org = null) {
 
   const theme = resolveQuotationTheme(org, {
     destinationIds: (q.query?.destinations || []).map((d) => d?._id || d),
+    destinations: q.query?.destinations || [],
     names: [...destNames, ...cities, pkg.name].filter(Boolean),
   });
   const cover = isImg(theme.banner?.image) ? theme.banner.image : '';
@@ -184,7 +185,9 @@ export function quotationLuxuryHtml(q, org = null) {
       </div>
       <div class="day-body">
         <h3>${esc(d.title || `Day ${n}`)}</h3>
+        ${daySubtitleHtml(d)}
         ${body ? `<p>${esc(body)}</p>` : ''}
+        ${dayExtrasHtml(d)}
         ${svc.length ? `<p class="day-svc">${svc.map(esc).join(' &nbsp;&middot;&nbsp; ')}</p>` : ''}
         ${dayIncludedHtml(d)}
         ${pic ? `<div class="day-pic"><img src="${esc(pic)}" alt="" onerror="this.parentElement.remove()"></div>` : ''}
@@ -193,7 +196,7 @@ export function quotationLuxuryHtml(q, org = null) {
   }).join('');
 
   const itineraryBlock = !dayBlocks ? '' : `
-  <section class="chapter brk">
+  <section class="chapter">
     <div class="ch-head"><span>Day by day</span><h2>The journey</h2></div>
     <div class="days">${dayBlocks}</div>
   </section>`;
@@ -266,18 +269,21 @@ export function quotationLuxuryHtml(q, org = null) {
 
   const termSections = (theme.terms || []).filter((s) => s?.heading);
   const termsBlock = !termSections.length ? '' : `
-  <section class="chapter brk">
+  <section class="chapter">
     <div class="ch-head"><span>The small print</span><h2>Terms &amp; conditions</h2></div>
     <div class="terms">
       ${termSections.map((s) => `
         <div class="term">
+          <div class="term-top">
           <h3>${esc(s.heading)}</h3>
           ${s.intro ? `<p>${esc(s.intro)}</p>` : ''}
+          ${!(s.table?.rows || []).length && (s.items || []).length ? `<ul>${s.items.slice(0, 2).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+          </div>
           ${(s.table?.rows || []).length ? `<table class="term-t">
             ${(s.table.headers || []).length ? `<thead><tr>${s.table.headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>` : ''}
             <tbody>${s.table.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>
           </table>` : ''}
-          ${(s.items || []).length ? `<ul>${s.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+          ${(() => { const rest = (s.table?.rows || []).length ? (s.items || []) : (s.items || []).slice(2); return rest.length ? `<ul>${rest.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; })()}
         </div>`).join('')}
     </div>
   </section>`;
@@ -343,7 +349,7 @@ h1, h2, h3, .serif { font-family: 'Cormorant Garamond', Garamond, Georgia, serif
 
 /* A wide margin and a narrow measure are most of what makes this read as a brochure rather
    than a form. Nothing is given a page's height; the document is as long as the trip. */
-@page { size: A4; margin: 22mm 22mm 18mm; }
+@page { size: A4; margin: 16mm 18mm 15mm; }
 @page cover { margin: 0; }
 .cover { page: cover; }
 .doc { padding: 0; }
@@ -382,51 +388,52 @@ h1, h2, h3, .serif { font-family: 'Cormorant Garamond', Garamond, Georgia, serif
 .cv-foot span { display: block; font-size: 7pt; letter-spacing: 0.24em; text-transform: uppercase; opacity: 0.66; margin-bottom: 2px; }
 
 /* ============================= chapters ============================= */
-.chapter { padding-top: 12mm; }
+.chapter { padding-top: 9mm; }
 .chapter:first-child { padding-top: 0; }
-.ch-head { text-align: center; margin-bottom: 9mm; break-after: avoid; page-break-after: avoid; }
+.ch-head { text-align: center; margin-bottom: 6mm; break-inside: avoid; page-break-inside: avoid; break-after: avoid; page-break-after: avoid; }
 .ch-head span { display: block; font-size: 7.4pt; letter-spacing: 0.3em; text-transform: uppercase; color: var(--accent); }
-.ch-head h2 { font-size: 26pt; font-weight: 400; color: var(--brand-dk); margin-top: 3mm; }
-.ch-head h2::after { content: ''; display: block; width: 40px; height: 1px; background: var(--accent); margin: 5mm auto 0; }
+.ch-head h2 { font-size: 22pt; font-weight: 400; color: var(--brand-dk); margin-top: 2mm; }
+.ch-head h2::after { content: ''; display: block; width: 40px; height: 1px; background: var(--accent); margin: 3.5mm auto 0; }
 
 /* ---------- opening letter ---------- */
 .dear { font-family: 'Cormorant Garamond', Georgia, serif; font-size: 16pt; color: var(--brand-dk); }
 .lede { margin-top: 3mm; font-size: 10.6pt; color: var(--muted); max-width: 135mm; }
 
 /* ---------- labelled facts ---------- */
-.facts { margin-top: 9mm; display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
-.facts > div { padding: 5mm 0; border-top: 1px solid var(--hair); }
+.facts { margin-top: 6mm; display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.facts > div { padding: 3.5mm 0; border-top: 1px solid var(--hair); }
 .facts.tight > div { padding: 3.5mm 0; }
 .facts dt { font-size: 7.2pt; letter-spacing: 0.22em; text-transform: uppercase; color: var(--faint); }
 .facts dd { font-family: 'Cormorant Garamond', Georgia, serif; font-size: 14pt; color: var(--ink); margin-top: 1mm; line-height: 1.3; }
 
 /* ---------- the rooms ---------- */
-.stays { display: grid; gap: 8mm; }
+.stays { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm 8mm; }
+.stays .stay.withpic { grid-column: 1 / -1; }
 .stay { break-inside: avoid; page-break-inside: avoid; }
 .stay.withpic { display: grid; grid-template-columns: 62mm 1fr; gap: 8mm; align-items: center; }
 .stay-pic img { width: 100%; height: 44mm; object-fit: cover; display: block; }
 .stay-place { font-size: 7.4pt; letter-spacing: 0.24em; text-transform: uppercase; color: var(--accent); }
-.stay-text h3 { font-size: 19pt; color: var(--brand-dk); margin-top: 2mm; }
+.stay-text h3 { font-size: 16pt; color: var(--brand-dk); margin-top: 2mm; }
 .stay-stars { color: var(--accent); font-size: 9pt; letter-spacing: 3px; margin-top: 1.5mm; }
 .stay-notes { font-size: 9.4pt; color: var(--muted); margin-top: 2.5mm; }
 .stay-nights { font-family: 'Cormorant Garamond', Georgia, serif; font-style: italic; font-size: 11pt; color: var(--faint); margin-top: 1mm; }
 .stay:not(.withpic) .stay-text { border-left: 1px solid var(--hair); padding-left: 7mm; }
 
 /* ---------- the journey ---------- */
-.day { display: grid; grid-template-columns: 26mm 1fr; gap: 9mm; padding-bottom: 9mm; break-inside: avoid; page-break-inside: avoid; }
+.day { display: grid; grid-template-columns: 24mm 1fr; gap: 7mm; padding-bottom: 6mm; break-inside: avoid; page-break-inside: avoid; }
 .day-no { text-align: right; padding-top: 2mm; }
 .dw { display: block; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 15pt; letter-spacing: 0.16em; color: var(--accent); }
 .dd { display: block; font-size: 7.4pt; letter-spacing: 0.18em; text-transform: uppercase; color: var(--faint); margin-top: 1mm; }
-.day-body { border-left: 1px solid var(--hair); padding-left: 9mm; }
-.day-body h3 { font-size: 17pt; color: var(--brand-dk); }
-.day-body p { font-size: 10.2pt; color: var(--muted); margin-top: 2.5mm; max-width: 120mm; }
+.day-body { border-left: 1px solid var(--hair); padding-left: 7mm; }
+.day-body h3 { font-size: 15pt; color: var(--brand-dk); }
+.day-body p { font-size: 10pt; color: var(--muted); margin-top: 1.5mm; }
 .day-svc { font-size: 8.6pt !important; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint) !important; margin-top: 3mm !important; }
 .day-pic { margin-top: 5mm; }
 .day-pic img { width: 100%; max-height: 52mm; object-fit: cover; display: block; }
 
 /* ---------- the price ---------- */
-.price { text-align: center; padding: 9mm 0; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
-.price-sum { font-family: 'Cormorant Garamond', Georgia, serif; font-size: 40pt; font-weight: 400; color: var(--brand-dk); line-height: 1; }
+.price { text-align: center; padding: 6mm 0; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
+.price-sum { font-family: 'Cormorant Garamond', Georgia, serif; font-size: 32pt; font-weight: 400; color: var(--brand-dk); line-height: 1; }
 .price-sub { font-size: 8.6pt; letter-spacing: 0.2em; text-transform: uppercase; color: var(--faint); margin-top: 3mm; }
 .price-t { margin: 7mm auto 0; border-collapse: collapse; min-width: 74mm; }
 .price-t td { padding: 2mm 6mm; font-size: 9.4pt; color: var(--muted); }
@@ -450,8 +457,8 @@ h1, h2, h3, .serif { font-family: 'Cormorant Garamond', Garamond, Georgia, serif
 .posters img { width: 100%; display: block; border: 1px solid var(--hair); }
 
 /* ---------- terms ---------- */
-.terms { column-count: 1; }
-.term { break-inside: avoid; page-break-inside: avoid; margin-bottom: 7mm; }
+.term { margin-bottom: 5mm; }
+.term-top { break-inside: avoid; page-break-inside: avoid; }
 .term h3 { font-size: 13pt; color: var(--brand-dk); margin-bottom: 2mm; }
 .term p { font-size: 9.4pt; color: var(--muted); margin-bottom: 2mm; }
 .term ul { list-style: none; }
@@ -466,13 +473,14 @@ h1, h2, h3, .serif { font-family: 'Cormorant Garamond', Garamond, Georgia, serif
 .aside.gift { color: var(--brand-dk); }
 
 /* ---------- closing ---------- */
-.closing { margin-top: 14mm; text-align: center; break-inside: avoid; page-break-inside: avoid; }
-.cl-rule { width: 54px; height: 1px; background: var(--accent); margin: 0 auto 7mm; }
+.closing { margin-top: 6mm; text-align: center; }
+.cl-rule, .cl-line, .cl-small { break-after: avoid; page-break-after: avoid; }
+.cl-rule { width: 54px; height: 1px; background: var(--accent); margin: 0 auto 5mm; }
 .cl-line { font-family: 'Cormorant Garamond', Georgia, serif; font-size: 20pt; color: var(--brand-dk); }
 .cl-small { font-size: 9.6pt; color: var(--muted); margin-top: 2mm; }
 .cl-contact { max-width: 150mm; margin-left: auto; margin-right: auto; text-align: left; }
 .cl-contact dd { font-size: 12pt; }
-.cl-sign { margin-top: 10mm; display: flex; align-items: center; justify-content: center; gap: 4mm; }
+.cl-sign { margin-top: 6mm; display: flex; align-items: center; justify-content: center; gap: 4mm; }
 .cl-sign img { height: 32px; max-width: 100px; object-fit: contain; }
 .cl-sign div { text-align: left; }
 .cl-sign b { display: block; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 14pt; font-weight: 500; color: var(--brand-dk); }

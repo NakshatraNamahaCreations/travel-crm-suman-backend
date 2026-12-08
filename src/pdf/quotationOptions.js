@@ -46,6 +46,37 @@ export function dayIncludedHtml(d) {
     + `</div>`;
 }
 
+const escHtml = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/** The "+" stops under a day ("Gurdwara Darshan - Srinagar" / "Complimentary • Free of cost"). */
+export function dayExtras(d) {
+  return (Array.isArray(d?.extras) ? d.extras : [])
+    .map((x) => ({ title: String(x?.title || '').trim(), note: String(x?.note || '').trim() }))
+    .filter((x) => x.title);
+}
+
+/** The small line under a day's title ("Pick-up: Srinagar Railway Station"), styled for any layout. */
+export function daySubtitleHtml(d) {
+  const s = String(d?.subtitle || '').trim();
+  return s ? `<div class="day-subtitle" style="margin:1px 0 5px;font-size:0.88em;opacity:.7">${escHtml(s)}</div>` : '';
+}
+
+/**
+ * The "+" stops under a day, for any layout: a small boxed "+", an optional date, the stop's
+ * name and its note. Inline styles in the surrounding text colours, like dayIncludedHtml.
+ */
+export function dayExtrasHtml(d, dateLabel = '') {
+  const items = dayExtras(d);
+  if (!items.length) return '';
+  return items.map((x) => `<div class="day-extra" style="display:flex;gap:10px;align-items:flex-start;margin:8px 0 2px;break-inside:avoid;page-break-inside:avoid">`
+    + `<span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex-shrink:0;border:1px solid currentColor;border-radius:5px;font-weight:700;opacity:.75">+</span>`
+    + `<div style="min-width:0">`
+    + (dateLabel ? `<div style="font-size:0.85em;opacity:.65">${escHtml(dateLabel)}</div>` : '')
+    + `<div style="font-weight:700">${escHtml(x.title)}</div>`
+    + (x.note ? `<div style="font-size:0.9em;opacity:.75">${escHtml(x.note)}</div>` : '')
+    + `</div></div>`).join('');
+}
+
 /** Is this section switched on? Everything is on unless the company turned it off. */
 export function sectionOn(org, key) {
   return org?.quotation?.sections?.[key] !== false;
@@ -81,7 +112,7 @@ export function applyDocumentStyle(html, org) {
   // two pages. Without this a long quote could print half a heading bar at the bottom of one
   // page and the other half, overlapping, at the top of the next.
   css.push(`
-    h1, h2, h3, h4, .band, .secban, .ch-head, .dwhead, .sec-head, .chapter-head {
+    h1, h2, h3, h4, .band, .secban, .ch-head, .dwhead, .sec-head, .sec-h, .chapter-head, .eyebrow {
       break-inside: avoid; page-break-inside: avoid; break-after: avoid; page-break-after: avoid;
     }
     tr, li, .introrow, img, .cocard2, .notestrip { break-inside: avoid; page-break-inside: avoid; }

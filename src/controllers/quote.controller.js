@@ -367,7 +367,7 @@ async function notifyGuestOfQuoteStatus(quote, status, userId) {
 // saved-quote PDF and the live preview while a quote is being built, so the two match.
 const DOCUMENT_POPULATE = [
   ...POPULATE,
-  { path: 'query', select: 'queryNumber referenceId guest destinations nights startDate pax', populate: { path: 'destinations', select: 'name' } },
+  { path: 'query', select: 'queryNumber referenceId guest destinations nights startDate pax', populate: { path: 'destinations', select: 'name policies' } },
   { path: 'packages.hotels.hotel', select: 'name imageUrl detailsLink address notes stars' },
   { path: 'packages.transports.service', select: 'startCity endCity imageUrl items.name items.description items.imageUrl' },
   // ticketTypes.imageUrl matters: each ferry operator/class carries its own

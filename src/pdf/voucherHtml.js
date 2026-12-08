@@ -1,5 +1,5 @@
 import { orgBank } from './orgIdentity.js';
-import { dayIncludedHtml } from './quotationOptions.js';
+import { dayIncludedHtml, daySubtitleHtml, dayExtrasHtml } from './quotationOptions.js';
 import { resolveTerms } from '../utils/quotationTheme.js';
 
 /**
@@ -68,7 +68,9 @@ export function voucherHtml(quote, { org = null, type = 'trip', options = {} } =
       .map((line) => `<p class="dline">${esc(line)}</p>`).join('');
     return `<div class="dayblk">
       <div class="dayhead"><b>${dayLabel}</b><span class="daydate">${esc(dateLabel)}</span> : <span class="daytitle">${esc(d.title || '')}</span></div>
+      ${daySubtitleHtml(d)}
       ${body}
+      ${dayExtrasHtml(d)}
       ${dayIncludedHtml(d)}
     </div>`;
   }).join('');
@@ -184,7 +186,7 @@ export function voucherHtml(quote, { org = null, type = 'trip', options = {} } =
   /* ---- terms & conditions ---- */
   const tncHtml = tnc ? `
     ${bandRow('Terms and Conditions')}
-    ${resolveTerms(org, { doc: 'voucher' }).map((sec) => `
+    ${resolveTerms(org, { doc: 'voucher', destinations: quote.query?.destinations }).map((sec) => `
       <div class="tncsec">
         <p class="tnchead">${esc(sec.heading)}</p>
         ${sec.intro ? `<p class="li">${esc(sec.intro)}</p>` : ''}

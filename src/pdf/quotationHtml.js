@@ -7,7 +7,7 @@ import { orgIdentity, orgBank } from './orgIdentity.js';
 // setting: nothing here identifies a company.
 const DEFAULT_ADVANCE_PERCENT = 50;
 import { quotationCoverIcon } from './quotationCoverIcons.js';
-import { sectionOn, dayIncluded, dayIncludedHtml } from './quotationOptions.js';
+import { sectionOn, dayIncluded, dayIncludedHtml, dayExtras, daySubtitleHtml, dayExtrasHtml } from './quotationOptions.js';
 import { resolveQuotationTheme, themeCss } from '../utils/quotationTheme.js';
 
 // Local files under server/src/assets embedded as data URIs (badges, logos...).
@@ -187,6 +187,7 @@ export function quotationHtml(q, org = null) {
   ].filter(Boolean);
   const theme = resolveQuotationTheme(org, {
     destinationIds: (q.query?.destinations || []).map((d) => d?._id || d),
+    destinations: q.query?.destinations || [],
     names: bannerNames,
   });
   const tcSections = theme.terms;
@@ -666,7 +667,9 @@ export function quotationHtml(q, org = null) {
         <span class="daycity">${esc(cityOfDay(n))}</span>
         ${date ? `<span class="dayhr"></span><span class="daydate">&#128197;&nbsp; ${fmtDateWD(date)}</span>` : ''}
       </div>
+      ${d.subtitle ? `<div class="tlextra dwsub">${daySubtitleHtml(d)}</div>` : ''}
       <div class="tlwrap">${on('hotels') ? hotelRows : ''}${ferryRows}${otherRows}${lineRow}</div>
+      ${dayExtras(d).length ? `<div class="tlextra">${dayExtrasHtml(d)}</div>` : ''}
       ${sight ? `<div class="tlextra">${sight}</div>` : ''}
       ${dayIncluded(d).length ? `<div class="tlextra">${dayIncludedHtml(d)}</div>` : ''}
     </div>`;
@@ -1060,6 +1063,10 @@ export function quotationHtml(q, org = null) {
   .dayblk { margin-bottom: 14px; border: 1px solid #e2e9f0; border-radius: 12px; overflow: hidden; background: #fff; font-family: Arial, 'Helvetica Neue', sans-serif; }
   /* A day heading must never sit alone at the foot of a page with its day on the next. */
   .dwhead { break-after: avoid; page-break-after: avoid; }
+  /* ...nor with only its subtitle line, or the empty top of its timeline box: the heading goes
+     over with the day's first row. */
+  .dwsub { break-after: avoid; page-break-after: avoid; }
+  .tlwrap > .tlrow:first-child { break-before: avoid; page-break-before: avoid; }
   .page.flow { margin-top: 12px; }
   /* On screen (the Layout preview) each part sits on its own white sheet with a gap between,
      the way the printed pages are separated. Print is unaffected. */

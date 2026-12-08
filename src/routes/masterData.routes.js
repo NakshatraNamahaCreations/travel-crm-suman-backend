@@ -1,4 +1,4 @@
-import { Destination } from '../models/Destination.js';
+import { Destination, cleanDestinationBody } from '../models/Destination.js';
 import { QuerySource } from '../models/QuerySource.js';
 import { Tag } from '../models/Tag.js';
 import { InclusionExclusion } from '../models/InclusionExclusion.js';
@@ -9,7 +9,7 @@ import { makeCrudRouter } from './_crudRouter.js';
 const openWrite = { perm: 'masterdata' };
 
 export const destinationRoutes = makeCrudRouter(
-  crudFactory(Destination, { searchFields: ['name', 'country', 'region'], filterFields: ['region'], sort: 'name' }),
+  crudFactory(Destination, { searchFields: ['name', 'country', 'region'], filterFields: ['region'], sort: 'name', beforeWrite: (body) => cleanDestinationBody(body) }),
   { perm: 'masterdata' }
 );
 

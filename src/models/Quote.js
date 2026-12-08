@@ -152,6 +152,11 @@ const itineraryDaySchema = new mongoose.Schema(
     // What the day includes — "Breakfast", "Transfer", "Entry tickets"… — chosen on the Create
     // Itinerary page and printed as an "Included" line under the day.
     included: [{ type: String, trim: true }],
+    // The small line under the day's title ("Pick-up: Srinagar Railway Station",
+    // "Est. Travel Time: 2.5 hrs") and the "+" stops printed under the day
+    // ("Gurdwara Darshan - Srinagar" / "Complimentary • Free of cost").
+    subtitle: { type: String, trim: true },
+    extras: [{ _id: false, title: { type: String, trim: true }, note: { type: String, trim: true } }],
   },
   { _id: true }
 );
@@ -344,23 +349,35 @@ function flattenSelected(doc) {
   for (const f of pkg.flights || []) items.push({ category: 'other', label: f.label || 'Flight', qty: 1, rate: f.cost || 0, amount: f.cost || 0 });
   doc.costItems = items;
 
-  // Build the day-wise itinerary from transports + activities, covering EVERY
-  // day of the trip — unless the schedule was hand-edited (daysCustomized).
+  // Build the day-wise itinerary covering EVERY day of the trip — unless the schedule was
+  // hand-edited (daysCustomized). Each day starts from the destination's own plan
+  // (Settings › Destinations, loaded by the loadDestinationDays hook) and adds the lines
+  // written from that day's transports and activities.
   if (!doc.daysCustomized) {
     const byDay = autoDayPlan(pkg);
-    if (byDay.size) {
+    const plan = doc.$locals?.destinationDays || [];
+    if (byDay.size || plan.length) {
       const totalDays = Math.max((doc.nights || 0) + 1, ...byDay.keys());
-      // The rebuilt text comes from the services; what each day includes was chosen by hand
-      // and is kept.
+      // What each day includes, once chosen, is kept; a new day takes the destination's.
       const includedByDay = new Map((doc.days || []).map((x) => [x.dayNumber, x.included || []]));
       doc.days = Array.from({ length: totalDays }, (_, i) => {
         const dayNo = i + 1;
         const d = byDay.get(dayNo);
+        const t = plan[i];
+        const lines = [];
+        const seen = new Set();
+        for (const l of [...String(t?.description || '').split('\n'), ...(d?.lines || [])]) {
+          const k = lineKey(l);
+          if (k && !seen.has(k)) { seen.add(k); lines.push(String(l).trim()); }
+        }
+        const kept = includedByDay.get(dayNo);
         return {
           dayNumber: dayNo,
-          title: d?.title || `Day ${dayNo}`,
-          description: (d?.lines || []).join('\n'),
-          included: includedByDay.get(dayNo) || [],
+          title: t?.title || d?.title || `Day ${dayNo}`,
+          subtitle: t?.subtitle || '',
+          description: lines.join('\n'),
+          included: kept?.length ? kept : [...(t?.included || [])],
+          extras: (t?.extras || []).map((x) => ({ title: x.title, note: x.note })),
         };
       });
     }
@@ -371,6 +388,25 @@ function flattenSelected(doc) {
   doc.taxPercent = pkg.taxApplied ? pkg.taxPercent : 0;
   doc.pricing = { subtotal: pkg.costPrice, markup: pkg.markupAmount, discount: pkg.discountAmount || 0, tax: pkg.taxAmount, total: pkg.sellingPrice };
 }
+
+// The trip's destinations' day-wise plans, in the trip's destination order, for
+// flattenSelected. Read-only lookups; a failure just means no destination plan.
+quoteSchema.pre('validate', async function loadDestinationDays() {
+  this.$locals.destinationDays = [];
+  if (!this.packages?.length || this.daysCustomized || !this.query) return;
+  try {
+    const trip = await mongoose.model('Query').findById(this.query._id || this.query)
+      .select('destinations organization').setOptions({ skipTenant: true }).lean();
+    const ids = (trip?.destinations || []).map(String);
+    if (!ids.length) return;
+    const dests = await mongoose.model('Destination').find({ _id: { $in: ids }, organization: trip.organization })
+      .select('itinerary').setOptions({ skipTenant: true }).lean();
+    const byId = new Map(dests.map((d) => [String(d._id), d.itinerary || []]));
+    this.$locals.destinationDays = ids.flatMap((id) => byId.get(id) || []);
+  } catch {
+    this.$locals.destinationDays = [];
+  }
+});
 
 quoteSchema.pre('validate', function compute(next) {
   if (this.packages?.length) {

@@ -14,7 +14,7 @@
  */
 
 import { resolveQuotationTheme, themeCss, readableOn } from '../utils/quotationTheme.js';
-import { sectionOn, dayIncluded, dayIncludedHtml } from './quotationOptions.js';
+import { sectionOn, dayIncluded, dayIncludedHtml, dayExtras, daySubtitleHtml, dayExtrasHtml } from './quotationOptions.js';
 
 /* ------------------------------ small helpers ------------------------------ */
 
@@ -123,6 +123,7 @@ export function quotationModernHtml(q, org = null) {
 
   const theme = resolveQuotationTheme(org, {
     destinationIds: (q.query?.destinations || []).map((d) => d?._id || d),
+    destinations: q.query?.destinations || [],
     names: [...destNames, ...cities, pkg.name],
   });
 
@@ -305,7 +306,7 @@ export function quotationModernHtml(q, org = null) {
     </div>`;
 
   /* -------------------------- 6. day-wise itinerary ----------------------- */
-  const itinerary = (q.days || []).filter((d) => d.title || d.description || d.sightseeing || dayIncluded(d).length);
+  const itinerary = (q.days || []).filter((d) => d.title || d.description || d.sightseeing || d.subtitle || dayIncluded(d).length || dayExtras(d).length);
   const itineraryPage = itinerary.length ? `
     ${band('Day Wise Itinerary')}
     ${itinerary.map((d) => {
@@ -316,12 +317,20 @@ export function quotationModernHtml(q, org = null) {
         <div class="itb">
           ${date ? `<div class="itdate">${fmtLong(date)}</div>` : ''}
           <h3>${esc(d.title || `Day ${d.dayNumber || 1}`)}</h3>
-          ${d.destination?.name ? `<div class="itloc">${esc(d.destination.name)}</div>` : ''}
+          ${d.subtitle ? `<div class="itloc">${esc(d.subtitle)}</div>` : d.destination?.name ? `<div class="itloc">${esc(d.destination.name)}</div>` : ''}
           ${d.description ? `<p>${esc(plain(d.description))}</p>` : ''}
           ${d.sightseeing ? `<div class="itplus"><span>+</span><div><b>${esc(plain(d.sightseeing))}</b></div></div>` : ''}
           ${dayIncludedHtml(d)}
         </div>
-      </div>`;
+      </div>${dayExtras(d).map((x) => `
+      <div class="itd itd-extra">
+        <div class="itn itn-plus"><b>+</b></div>
+        <div class="itb">
+          ${date ? `<div class="itdate itdate-soft">${fmtLong(date)}</div>` : ''}
+          <h3>${esc(x.title)}</h3>
+          ${x.note ? `<div class="itloc">${esc(x.note)}</div>` : ''}
+        </div>
+      </div>`).join('')}`;
     }).join('')}` : '';
 
   /* ---------------------------- 7. terms ---------------------------------- */
@@ -534,6 +543,10 @@ h3{margin:0 0 5px;color:var(--q-primary);font-size:14.5px}
 .itb h3{margin:1px 0 2px;font-size:16px}
 .itloc{color:#8a93a4;font-size:11.5px;margin-bottom:4px}
 .itb p{margin:4px 0;text-align:justify}
+.itd-extra{margin:-4px 0 11px}
+.itn-plus{width:34px;margin:0 5px;padding:5px 0}
+.itn-plus b{font-size:18px}
+.itdate-soft{font-weight:400}
 .itplus{display:flex;gap:9px;align-items:flex-start;margin-top:7px;background:#f7fafd;border-radius:6px;padding:7px 10px}
 .itplus span{display:grid;place-items:center;width:22px;height:22px;flex-shrink:0;border:1px solid var(--q-soft);border-radius:5px;color:var(--q-primary);font-weight:700}
 
