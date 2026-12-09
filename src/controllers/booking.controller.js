@@ -10,14 +10,14 @@ import { logActivity } from './activity.controller.js';
 import { autoGenerateServiceBookings } from './serviceBooking.controller.js';
 import { createNotification } from './notification.controller.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
-import { tripBasicsFrom } from '../utils/bookingSync.js';
+import { tripBasicsFrom, quoteProfit } from '../utils/bookingSync.js';
 import { autoSendTemplate } from '../utils/autoWhatsapp.js';
 import { loadFullQuote } from './quote.controller.js';
 
 const POPULATE = [
   { path: 'destinations', select: 'name' },
   { path: 'owner', select: 'name' },
-  { path: 'query', select: 'queryNumber' },
+  { path: 'query', select: 'queryNumber referenceId' },
 ];
 
 // Map booking lifecycle onto the parent query's pipeline status.
@@ -96,7 +96,9 @@ export const createFromQuote = asyncHandler(async (req, res) => {
   await Quote.findByIdAndUpdate(quote._id, { status: 'accepted' });
   // The trip now shows the converted quote's dates / nights / pax, so the
   // header, hotel lines and vouchers agree with what was actually sold.
-  await Query.findByIdAndUpdate(query._id, { status: 'converted', bookedAmount: booking.totalAmount, ...tripBasicsFrom(quote) });
+  // The trip's profit is set here too: converting used to leave it at 0, so every converted
+  // trip showed in the sales report with revenue and no profit.
+  await Query.findByIdAndUpdate(query._id, { status: 'converted', bookedAmount: booking.totalAmount, profit: quoteProfit(quote), ...tripBasicsFrom(quote) });
   await logActivity(query._id, req.user?._id, `converted to booking from quote #${quote.quoteNumber}`, 'booking');
 
   // Tell the guest their package is confirmed, naming the hotels and transfers they just
@@ -164,6 +166,19 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
   if (b.query && QUERY_STATUS_FOR[status]) {
     await Query.findByIdAndUpdate(b.query._id || b.query, { status: QUERY_STATUS_FOR[status] });
   }
+  return ok(res, b);
+});
+
+// PATCH /api/bookings/:id/driver — the driver and vehicle for the trip voucher.
+export const updateBookingDriver = asyncHandler(async (req, res) => {
+  const pick = (k, max) => String(req.body?.[k] ?? '').trim().slice(0, max);
+  const driver = {
+    name: pick('name', 120), phone: pick('phone', 40), vehicle: pick('vehicle', 120),
+    vehicleNumber: pick('vehicleNumber', 40), notes: pick('notes', 500),
+  };
+  const b = await Booking.findByIdAndUpdate(req.params.id, { driver }, { new: true }).populate(POPULATE);
+  if (!b) throw ApiError.notFound('Booking not found');
+  await logActivity(b.query?._id || b.query, req.user?._id, driver.name ? `set driver ${driver.name}${driver.vehicleNumber ? ` (${driver.vehicleNumber})` : ''}` : 'cleared driver details', 'booking');
   return ok(res, b);
 });
 

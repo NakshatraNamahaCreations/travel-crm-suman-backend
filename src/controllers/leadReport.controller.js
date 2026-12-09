@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { Query } from '../models/Query.js';
 import { Quote } from '../models/Quote.js';
+import { QuerySource } from '../models/QuerySource.js';
 import { AdSpend, monthStart } from '../models/AdSpend.js';
 import { AssignmentLog } from '../models/AssignmentLog.js';
 import { Visitor } from '../models/Visitor.js';
@@ -38,10 +39,47 @@ function rangeFrom(q) {
  *  so switching between them is a change of field and not a re-ingest. */
 const creditField = (credit) => (credit === 'first' ? 'attribution.firstChannel' : 'attribution.lastChannel');
 
-/** A lead with no attribution at all (entered by an agent) still has to land somewhere, or the
- *  cards would not add up to the trips list. It counts as Direct / Unknown. */
-const channelExpr = (credit) => ({
-  $ifNull: ['$' + creditField(credit), { $ifNull: ['$attribution.channel', 'direct'] }],
+/**
+ * The channel a lead's Source (the dropdown an agent picks from) points to, by its name: a lead
+ * typed in by hand with Source "Google Ads" belongs on the Google Ads card, not in Direct.
+ * First match wins, so "Google Search (SEO)" is organic before "Google" reads as paid.
+ */
+const SOURCE_NAME_CHANNELS = [
+  ['seo|organic|google search|search engine', 'organic'],
+  ['google|adwords|gads|ppc', 'google_ads'],
+  ['facebook|instagram|meta|\\bfb\\b|\\big\\b|insta', 'meta_ads'],
+  ['blog', 'blog'],
+  ['referr|partner|influencer|affiliate|b2b|agent', 'referral'],
+  ['whats ?app|sms|walk|offline|flyer|hoarding|qr|phone|call|email|newsletter', 'offline'],
+  ['sheet|excel|import|csv', 'import'],
+];
+
+/** Stages that put the channel of the lead's picked Source on `_srcCh` (null when none fits).
+ *  `prefix` is where the lead sits in the document ('q.' in the quotes pipeline). */
+const sourceChannelStages = (prefix = '') => [
+  { $lookup: { from: QuerySource.collection.name, localField: prefix + 'source', foreignField: '_id', as: '_srcDoc' } },
+  {
+    $addFields: {
+      _srcCh: {
+        $let: {
+          vars: { n: { $ifNull: [{ $first: '$_srcDoc.name' }, ''] } },
+          in: {
+            $switch: {
+              branches: SOURCE_NAME_CHANNELS.map(([re, ch]) => ({ case: { $regexMatch: { input: '$$n', regex: re, options: 'i' } }, then: ch })),
+              default: null,
+            },
+          },
+        },
+      },
+    },
+  },
+];
+
+/** A lead with no tracking (entered by an agent) is credited to the Source the agent picked;
+ *  only when that says nothing either does it count as Direct / Unknown — otherwise the cards
+ *  would not add up to the trips list. */
+const channelExpr = (credit, prefix = '') => ({
+  $ifNull: ['$' + prefix + creditField(credit), { $ifNull: ['$' + prefix + 'attribution.channel', { $ifNull: ['$_srcCh', 'direct'] }] }],
 });
 
 function baseMatch(req, { after, before }) {
@@ -65,7 +103,7 @@ async function channelRollup(req, range, credit) {
   const [leadRows, quoteRows] = await Promise.all([
     Query.aggregate([
       { $match: match },
-      { $addFields: { _ch: channelExpr(credit) } },
+      ...sourceChannelStages(), { $addFields: { _ch: channelExpr(credit) } },
       {
         $group: {
           _id: '$_ch',
@@ -83,7 +121,8 @@ async function channelRollup(req, range, credit) {
       { $match: { createdAt: { $gte: range.after, $lte: range.before }, ...ownScope(req.user, ['createdBy']) } },
       { $lookup: { from: Query.collection.name, localField: 'query', foreignField: '_id', as: 'q' } },
       { $unwind: '$q' },
-      { $addFields: { _ch: { $ifNull: ['$q.' + creditField(credit), { $ifNull: ['$q.attribution.channel', 'direct'] }] } } },
+      ...sourceChannelStages('q.'),
+      { $addFields: { _ch: channelExpr(credit, 'q.') } },
       { $group: { _id: '$_ch', quotes: { $sum: 1 } } },
     ]),
   ]);
@@ -248,13 +287,13 @@ export const leadReport = asyncHandler(async (req, res) => {
     trackingHealth(req, range),
     Query.aggregate([
       { $match: baseMatch(req, prevRange) },
-      { $addFields: { _ch: channelExpr(credit) } },
+      ...sourceChannelStages(), { $addFields: { _ch: channelExpr(credit) } },
       { $group: { _id: '$_ch', leads: { $sum: 1 } } },
     ]),
     spendByChannel(prevRange),
     Query.aggregate([
       { $match: baseMatch(req, range) },
-      { $addFields: { _ch: channelExpr(credit) } },
+      ...sourceChannelStages(), { $addFields: { _ch: channelExpr(credit) } },
       { $group: { _id: { ch: '$_ch', day: { $dateTrunc: { date: '$createdAt', unit: 'day' } } }, n: { $sum: 1 } } },
     ]),
   ]);
@@ -362,7 +401,7 @@ export const recentLeads = asyncHandler(async (req, res) => {
   const match = baseMatch(req, range);
   const pipeline = [
     { $match: match },
-    { $addFields: { _ch: channelExpr(credit) } },
+    ...sourceChannelStages(), { $addFields: { _ch: channelExpr(credit) } },
   ];
   if (req.query.channel) pipeline.push({ $match: { _ch: req.query.channel } });
   const countPipe = [...pipeline, { $count: 'n' }];
@@ -442,6 +481,7 @@ export const leadCampaigns = asyncHandler(async (req, res) => {
 
   const pipeline = [
     { $match: baseMatch(req, range) },
+    ...sourceChannelStages(),
     { $addFields: { _ch: channelExpr(credit), _camp: '$' + touchPath + '.campaign', _term: '$' + touchPath + '.term', _ad: '$' + touchPath + '.content' } },
     { $match: { _camp: { $nin: [null, ''] } } },
   ];

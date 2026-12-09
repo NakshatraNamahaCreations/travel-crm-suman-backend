@@ -1,5 +1,6 @@
 import { Quote } from '../models/Quote.js';
 import { Installment } from '../models/Installment.js';
+import { Booking } from '../models/Booking.js';
 import { GstInvoice } from '../models/GstInvoice.js';
 import { OrgProfile } from '../models/OrgProfile.js';
 import { loadFullQuote } from './quote.controller.js';
@@ -41,7 +42,8 @@ const KINDS = {
     build: async (doc) => {
       const quote = await loadFullQuote(doc._id);
       const org = await OrgProfile.getFor(doc.organization).catch(() => null);
-      const html = voucherHtml(quote.toObject(), { org: org?.toObject(), type: 'trip', options: { tnc: true } });
+      const booking = await Booking.findOne({ quote: quote._id }).select('driver').lean();
+      const html = voucherHtml(quote.toObject(), { org: org?.toObject(), type: 'trip', options: { tnc: true, driver: booking?.driver } });
       const pdf = await htmlToPdf(html);
       return { pdf, filename: docFileName(quote.query, 'Travel-Documents') };
     },

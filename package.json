@@ -13,6 +13,7 @@
     "seed:locations": "node src/seed/seed-locations.js",
     "bootstrap:owner": "node src/seed/create-owner.mjs",
     "migrate:multitenant": "node src/migrations/2026-07-multitenant.mjs",
+    "migrate:trip-profit": "node src/migrations/2026-12-trip-profit.mjs",
     "import:hotels": "node src/import/run-hotels.mjs",
     "import:activities": "node src/import/run-activities.mjs",
     "import:transport": "node src/import/run-transport.mjs",

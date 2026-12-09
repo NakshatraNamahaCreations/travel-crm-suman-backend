@@ -27,6 +27,7 @@ const pkgOf = (q) => q?.packages?.[q.selectedPackageIndex || 0] || q?.packages?.
 export function voucherHtml(quote, { org = null, type = 'trip', options = {} } = {}) {
   const {
     prices = false, removeBranding = false, removeItinerary = false, bankAccount = false, tnc = true,
+    driver = null, // { name, phone, vehicle, vehicleNumber, notes } from the booking
     // Per-stay hotel confirmation voucher extras (Bookings > Hotel Check-Ins "Generate").
     confirmationNumber = '', voucherContact = '', voucherNotes = '',
     hotelAddress = '', hotelCheckInTime = '', hotelCheckOutTime = '',
@@ -34,7 +35,9 @@ export function voucherHtml(quote, { org = null, type = 'trip', options = {} } =
   const q = quote.query || {};
   const pkg = pkgOf(quote) || {};
   const brand = org?.brandName || org?.officialName || '';
-  const tripId = q.queryNumber ?? '';
+  // The agency's own trip reference (TRIP2008), as on every other screen; the bare internal
+  // counter ("8") only when a trip has no reference.
+  const tripId = String(q.referenceId || '').trim() || (q.queryNumber != null ? String(q.queryNumber).padStart(4, '0') : '');
   const guestName = [q.guest?.salutation, q.guest?.name].filter(Boolean).join(' ') || 'Guest';
   const guestPh = q.guest?.phones?.[0] ? `+${q.guest.phones[0].countryCode || '91'}-${q.guest.phones[0].number}` : '—';
   const paxLabel = `${q.pax?.adults ?? quote.pax?.adults ?? 0} Adult${(q.pax?.adults ?? quote.pax?.adults ?? 0) === 1 ? '' : 's'}${(q.pax?.children?.length || quote.pax?.children?.length) ? `, ${q.pax?.children?.length || quote.pax?.children?.length} Children` : ''}`;
@@ -232,6 +235,16 @@ export function voucherHtml(quote, { org = null, type = 'trip', options = {} } =
     </table>
     ${voucherNotes ? `<div class="li" style="margin-top:6px">${voucherNotes}</div>` : ''}` : '';
 
+  /* ---- driver & vehicle (set on the booking) ---- */
+  const drv = driver || {};
+  const driverTable = (drv.name || drv.phone || drv.vehicle || drv.vehicleNumber) ? `
+    ${bandRow('Driver & Vehicle')}
+    <table class="kvt">
+      ${kv2('Driver Name', `<b>${esc(drv.name || '—')}</b>`, 'Driver Ph.', esc(drv.phone || '—'))}
+      ${kv2('Vehicle', esc(drv.vehicle || '—'), 'Vehicle No.', `<b>${esc(drv.vehicleNumber || '—')}</b>`)}
+      ${drv.notes ? kv('Notes', esc(drv.notes)) : ''}
+    </table>` : '';
+
   /* ---- per-type composition ---- */
   const titles = { trip: 'Booking Confirmation Voucher', hotels: 'Hotels Confirmation Voucher', activity: 'Activity Confirmation Voucher' };
   let body = '';
@@ -241,8 +254,10 @@ export function voucherHtml(quote, { org = null, type = 'trip', options = {} } =
     body = `${tripTable}${activitiesTable}${bankHtml}${helpline}`;
   } else {
     body = `${tripTable}
+      ${hotelsTable}
       ${!removeItinerary && dayBlocks ? `${bandRow('Day Wise Itinerary')}${dayBlocks}` : ''}
       ${transportTable}
+      ${driverTable}
       ${incExc}
       ${tncHtml}
       ${bankHtml}

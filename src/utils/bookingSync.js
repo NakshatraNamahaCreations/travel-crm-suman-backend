@@ -8,6 +8,13 @@ const sumAmounts = (items) => (items || []).reduce((s, it) => s + (Number(it.amo
 // The trip (query) shows the dates and pax of the quote it was converted on.
 // A lead may start as "20 Sep, 6 nights" and be sold as "21 Sep, 7 nights";
 // once converted, the trip header, hotel lines and vouchers must all agree.
+/** What the agency earns on a quote: its markup less any discount given. Tax is collected for
+ *  the government and the cost goes to suppliers, so neither is profit. */
+export function quoteProfit(quote) {
+  const p = quote?.pricing || {};
+  return Math.round((Number(p.markup) || 0) - (Number(p.discount) || 0));
+}
+
 export function tripBasicsFrom(quote) {
   const out = {};
   if (quote.startDate) out.startDate = quote.startDate;

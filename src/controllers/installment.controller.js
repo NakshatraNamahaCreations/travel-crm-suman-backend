@@ -225,12 +225,32 @@ async function splitRemainder(inst, userId) {
   }
 }
 
+/**
+ * The amount a payment against this instalment may record: more than nothing, and no more than
+ * the instalment asks for. Anything over it (₹9,99,999 against a ₹45,825 instalment) is a typo
+ * that would mark the trip paid many times over; money beyond one instalment is recorded
+ * against the next one. A blank amount means "the full instalment".
+ */
+function checkedPaidAmount(raw, inst) {
+  const due = Math.round((Number(inst.amount) || 0) * 100) / 100;
+  if (raw === undefined || raw === null || raw === '') return due;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) throw ApiError.badRequest('Enter the amount received — it must be more than 0');
+  if (due > 0 && n > due + 0.5) {
+    throw ApiError.badRequest(
+      `₹${Math.round(n).toLocaleString('en-IN')} is more than this instalment (₹${Math.round(due).toLocaleString('en-IN')}). Record the extra against the next instalment.`
+    );
+  }
+  return Math.round(n * 100) / 100;
+}
+
 // POST /api/installments/:id/log-payment
 export const logPayment = asyncHandler(async (req, res) => {
   const inst = await Installment.findById(req.params.id);
   if (!inst) throw ApiError.notFound('Installment not found');
 
-  const paidAmount = Number(req.body.paidAmount) || inst.amount;
+  if (inst.paid) throw ApiError.badRequest('A payment is already logged for this instalment — edit it instead');
+  const paidAmount = checkedPaidAmount(req.body.paidAmount, inst);
   inst.paid = true;
   // Every logged payment awaits a second check: only an admin can verify it
   // (PATCH /:id/verify), and until then it shows as Pending Verification.
@@ -299,7 +319,7 @@ export const editPayment = asyncHandler(async (req, res) => {
   if (!inst) throw ApiError.notFound('Installment not found');
   if (!inst.paid) throw ApiError.badRequest('No payment logged for this instalment yet');
 
-  if (req.body.paidAmount != null) inst.paidAmount = Number(req.body.paidAmount) || inst.paidAmount;
+  if (req.body.paidAmount != null && req.body.paidAmount !== '') inst.paidAmount = checkedPaidAmount(req.body.paidAmount, inst);
   if (req.body.paidOn) inst.paidOn = new Date(req.body.paidOn);
   if (req.body.reference !== undefined) inst.reference = req.body.reference;
   if (req.body.debitAccount) inst.debitAccount = req.body.debitAccount;

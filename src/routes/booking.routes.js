@@ -4,6 +4,7 @@ import {
   getBooking,
   createFromQuote,
   updateBookingStatus,
+  updateBookingDriver,
   deleteBooking,
   updateInstalmentSchedule,
   addBookingExtra,
@@ -29,6 +30,7 @@ router.get('/views/quote-diff', quoteBookingsDiff);
 router.get('/:id', getBooking);
 router.post('/from-quote/:quoteId', can('bookings.create'), createFromQuote);
 router.patch('/:id/status', updateBookingStatus);
+router.patch('/:id/driver', updateBookingDriver);
 router.put('/:id/instalment-schedule', updateInstalmentSchedule);
 // Extra charges on top of the package — admin only.
 router.post('/:id/extras', authorize('admin'), addBookingExtra);

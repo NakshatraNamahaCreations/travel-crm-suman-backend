@@ -57,6 +57,15 @@ const bookingSchema = new mongoose.Schema(
         createdAt: { type: Date, default: Date.now },
       },
     ],
+    // The driver and vehicle assigned to the trip, printed on the trip voucher so the guest
+    // knows who is picking them up.
+    driver: {
+      name: { type: String, trim: true, maxlength: 120 },
+      phone: { type: String, trim: true, maxlength: 40 },
+      vehicle: { type: String, trim: true, maxlength: 120 },
+      vehicleNumber: { type: String, trim: true, maxlength: 40 },
+      notes: { type: String, trim: true, maxlength: 500 },
+    },
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
