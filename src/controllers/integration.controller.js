@@ -73,6 +73,7 @@ function shape(doc, { withSecrets = false } = {}) {
       lastRowCount: s.lastRowCount,
       lastError: s.lastError,
       headers: s.headers || [],
+      lastChange: s.lastChange?.at ? s.lastChange : undefined,
     };
   }
   return out;

@@ -318,7 +318,7 @@ export function quotationLuxuryHtml(q, org = null) {
   const ink = theme.colors.text;
   const onPrimary = readableOn(theme.colors.primary);
 
-  return `<!doctype html><html><head><meta charset="utf-8"/>
+  return `<!doctype html><html><head><meta charset="utf-8"/><meta name="pdf-page-numbers" content="skip-first"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Jost:wght@300;400;500&display=swap" rel="stylesheet"/>
@@ -376,8 +376,8 @@ h1, h2, h3, .serif { font-family: 'Cormorant Garamond', Garamond, Georgia, serif
 .cv-logo { height: 40px; max-width: 120px; object-fit: contain; }
 .cv-house { font-size: 8.5pt; letter-spacing: 0.42em; text-transform: uppercase; font-weight: 400; }
 
-.cv-mid { margin: auto 0; text-align: center; }
-.cv-rule { width: 54px; height: 1px; background: rgba(255,255,255,0.62); margin: 0 auto; }
+.cv-mid { margin: auto 0; text-align: left; }
+.cv-rule { width: 54px; height: 1px; background: rgba(255,255,255,0.62); margin: 0; }
 .cv-mid h1 { font-size: 46pt; font-weight: 300; letter-spacing: 0.1em; text-transform: uppercase; margin: 7mm 0 0; text-shadow: 0 2px 26px rgba(0,0,0,0.34); }
 .cv-sub { font-family: 'Cormorant Garamond', Georgia, serif; font-style: italic; font-size: 15pt; font-weight: 300; opacity: 0.93; margin: 3mm 0 7mm; }
 .cv-mid h1 + .cv-rule { margin-top: 7mm; }

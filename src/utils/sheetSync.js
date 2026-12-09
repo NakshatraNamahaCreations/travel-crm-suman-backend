@@ -8,14 +8,16 @@ import { ingestAndRecord } from './integrationLead.js';
  * Leads from a Google Sheet or an Excel/CSV file on Google Drive.
  *
  * The company pastes the share link (shared as "Anyone with the link can view"). Every few
- * minutes the sheet is downloaded and each row not seen before becomes a lead through the same
+ * seconds the sheet is downloaded and each row not seen before becomes a lead through the same
  * path as Google Ads / Meta leads: duplicate check, source, auto-assignment, event log.
  *
  * Only Google addresses are ever fetched, and the address is built here from the file id, never
  * taken as typed, so the link box cannot be used to make the server call anything else.
  */
 
-const SYNC_EVERY_MS = 5 * 60 * 1000;
+// Every 10 seconds by default (SHEET_SYNC_SECONDS in .env changes it, never under 5). Reads
+// never overlap: a slow read makes the next one wait rather than pile up.
+const SYNC_EVERY_MS = Math.max(5, Number(process.env.SHEET_SYNC_SECONDS) || 10) * 1000;
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_NEW_ROWS_PER_SYNC = 500;
 const MAX_SEEN = 50000;
@@ -225,10 +227,16 @@ export async function syncSheetIntegration(doc, { markOnly = false } = {}) {
   }
 
   const allSeen = [...seen, ...handled];
+  // What happened to the newest rows, kept until the next read that finds new rows, so the
+  // panel can say why a row did not become a new lead (same phone as a lead, or no phone).
+  const change = handled.length
+    ? { 'sheet.lastChange': { at: new Date(), created: counts.created, merged: counts.merged, failed: counts.failed, error: counts.errors[0] } }
+    : {};
   await Integration.updateOne(
     { _id: full._id },
     {
       $set: {
+        ...change,
         'sheet.seen': allSeen.slice(-MAX_SEEN),
         'sheet.lastSyncAt': new Date(),
         'sheet.lastRowCount': counts.rows,
@@ -266,9 +274,9 @@ async function runAutoSync() {
   }
 }
 
-/** Reads every linked sheet every 5 minutes. SHEET_AUTO_SYNC=false turns it off. */
+/** Reads every linked sheet every few seconds (SYNC_EVERY_MS). SHEET_AUTO_SYNC=false turns it off. */
 export function startSheetAutoSync() {
   if (process.env.SHEET_AUTO_SYNC === 'false') return;
-  setTimeout(runAutoSync, 90 * 1000).unref();
+  setTimeout(runAutoSync, 5 * 1000).unref();
   setInterval(runAutoSync, SYNC_EVERY_MS).unref();
 }

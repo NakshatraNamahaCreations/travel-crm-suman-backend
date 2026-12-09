@@ -776,7 +776,7 @@ export function quotationHtml(q, org = null) {
   const reviewRows = (whyUs.reviewLinks || []).map((rl) => `
     <div class="rm-row"><b>${esc(rl.label)}:</b><span class="rm-url">${esc(rl.url)}</span></div>`).join('');
 
-  return `<!doctype html><html><head><meta charset="utf-8"/>
+  return `<!doctype html><html><head><meta charset="utf-8"/><meta name="pdf-page-numbers" content="skip-first"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Dancing+Script:wght@600;700&display=swap" rel="stylesheet"/>
@@ -799,7 +799,7 @@ export function quotationHtml(q, org = null) {
   /* Only the cover fills its sheet; other parts end where their content ends, so a short
      section no longer leaves most of a page blank under it. */
   .page.cover-page { min-height: 272mm; }
-  .hero-plain { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 10mm 12mm; color: #fff;
+  .hero-plain { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; text-align: left; padding: 10mm 14mm; color: #fff;
     background: radial-gradient(120% 90% at 20% 10%, rgba(255,255,255,0.16), transparent 60%), linear-gradient(135deg, var(--q-primary) 0%, var(--q-primary-dark, #08246d) 100%); }
   .hero-plain .hp-eyebrow { font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase; opacity: 0.85; font-weight: 600; }
   .hero-plain .hp-title { font-size: 40px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; margin-top: 8px; line-height: 1.05; }
@@ -954,7 +954,7 @@ export function quotationHtml(q, org = null) {
   .hx-script { font-family: 'Dancing Script', 'Segoe Script', cursive; font-size: 25px; font-weight: 700; line-height: 0.92; width: 34mm; text-align: center; }
   .hx-script::after { content: ''; display: block; width: 25mm; height: 1.5px; margin: 4px auto 0; border-radius: 99px; background: var(--orange); transform: rotate(-8deg); }
   .hx-script span { display: block; }
-  .hx-title { position: absolute; left: 0; right: 0; top: 36mm; text-align: center; font-family: 'Dancing Script', 'Segoe Script', cursive; font-size: 52px; font-weight: 700; letter-spacing: 1px; line-height: 1; color: var(--q-primary-dark); text-shadow: 0 1px 1px rgba(255,255,255,0.5); }
+  .hx-title { position: absolute; left: 14mm; right: 14mm; top: 36mm; text-align: left; font-family: 'Dancing Script', 'Segoe Script', cursive; font-size: 52px; font-weight: 700; letter-spacing: 1px; line-height: 1; color: var(--q-primary-dark); text-shadow: 0 1px 1px rgba(255,255,255,0.5); }
   /* Was a fixed 'EXPLORE • EXPERIENCE • BELONG' under the destination — one agency's
      strapline on every tenant's cover. The rule is kept for the spacing it gives the
      title block; the words are gone. */
@@ -1155,13 +1155,13 @@ export function quotationHtml(q, org = null) {
   .dl { font-size: 12.5px; color: var(--q-text); line-height: 1.6; }
 
   /* ---- Additional Information page ---- */
-  .ai-banner { width: fit-content; margin: 0 auto 12px; background: var(--deep); color: #fff; font-weight: 800; font-size: 18px; letter-spacing: 0.04em; text-transform: uppercase; padding: 8px 42px; border-radius: 10px; border: 2.5px solid #0c1c44; box-shadow: 0 2px 0 #0c1c44; }
-  .ai3col { display: flex; gap: 12px; align-items: stretch; }
-  .aicard { flex: 1; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .ai-banner { break-after: avoid; page-break-after: avoid; width: fit-content; margin: 0 auto 12px; background: var(--deep); color: #fff; font-weight: 800; font-size: 18px; letter-spacing: 0.04em; text-transform: uppercase; padding: 8px 42px; border-radius: 10px; border: 2.5px solid #0c1c44; box-shadow: 0 2px 0 #0c1c44; }
+  .ai3col { display: flex; gap: 12px; align-items: stretch; break-inside: avoid; page-break-inside: avoid; }
+  .aicard { flex: 1; border-radius: 10px; overflow: visible; display: flex; flex-direction: column; }
   .aicard.navy { border: 1.5px solid var(--deep); } .aicard.green { border: 1.5px solid #188038; } .aicard.red { border: 1.5px solid #c62828; }
-  .aihead { color: #fff; font-weight: 800; font-size: 13px; letter-spacing: 0.05em; text-transform: uppercase; text-align: center; padding: 7px 8px; }
+  .aihead { border-radius: 8.5px 8.5px 0 0; color: #fff; font-weight: 800; font-size: 13px; letter-spacing: 0.05em; text-transform: uppercase; text-align: center; padding: 7px 8px; }
   .aicard.navy .aihead { background: var(--deep); } .aicard.green .aihead { background: #188038; } .aicard.red .aihead { background: #c62828; }
-  .aibody { padding: 4px 12px 8px; background: #fff; flex: 1; }
+  .aibody { padding: 4px 12px 8px; background: #fff; flex: 1; border-radius: 0 0 8.5px 8.5px; }
   .aiitem { display: flex; gap: 8px; padding: 7px 0; font-size: 10.6px; color: #22303f; line-height: 1.55; border-bottom: 1px solid #edf1f6; }
   .aiitem:last-child { border-bottom: 0; }
   .aiitem .dot { width: 5px; height: 5px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; }

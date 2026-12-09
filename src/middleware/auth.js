@@ -106,6 +106,22 @@ export const can = (key) => {
   return check;
 };
 
+// Lets a route through for the named roles, or for anyone else who has been given one of the
+// permission keys (Users & Roles › tick). Without this, ticking "Lead Sources… Edit" for a sales
+// user saved fine but every page behind it still said "Requires role: admin or manager".
+// Usage: roleOrCan(['admin', 'manager'], 'leads.edit', 'leads.assign')
+export const roleOrCan = (roles, ...keys) => {
+  const check = (req, res, next) => {
+    if (!req.user) return next(ApiError.unauthorized());
+    if (roles.includes(req.user.role)) return next();
+    if (keys.some((k) => userCan(req.user, k, req.organization?.rolePermissions))) return next();
+    return next(ApiError.forbidden("You don't have permission to open this"));
+  };
+  check._roles = roles;
+  check._perm = keys.join('|');
+  return check;
+};
+
 // Refuses a route when the caller's organization holds none of the modules
 // that own it. Pass several keys for a route shared by modules (e.g. reports,
 // served to both Trips and Bookings subscribers) — any one of them lets it

@@ -332,6 +332,18 @@ export async function htmlToPdf(html) {
       footer: document.getElementById('pdf-footer')?.innerHTML || '',
       skipFirst: !!document.querySelector('template[data-skip-first]'),
     }));
+    // <meta name="pdf-page-numbers" content="skip-first"> asks for "Page N" at the bottom right
+    // of every page after the cover. Added to whatever footer the page already has (the company's
+    // footer banner, say), unless that footer prints its own number.
+    const numbering = await page.evaluate(() => document.querySelector('meta[name="pdf-page-numbers"]')?.content || '');
+    if (numbering && !/pageNumber/.test(furniture.footer)) {
+      const num = '<div style="position:absolute;right:9mm;bottom:3mm;z-index:9;font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:2.6mm;font-weight:600;color:#475569;background:rgba(255,255,255,.9);border-radius:2mm;padding:.4mm 2mm;-webkit-print-color-adjust:exact;print-color-adjust:exact">Page <span class="pageNumber"></span></div>';
+      const reset = '<style>#footer{padding:0!important;margin:0!important}</style>';
+      furniture.footer = furniture.footer
+        ? `<div style="position:relative;width:100%">${furniture.footer}${num}</div>`
+        : `${reset}<div style="position:relative;width:210mm;height:10mm">${num}</div>`;
+      if (numbering === 'skip-first') furniture.skipFirst = true;
+    }
     const withFurniture = !!(furniture.header || furniture.footer);
     const base = {
       format: 'A4',

@@ -83,7 +83,7 @@ const integrationSchema = new mongoose.Schema(
     },
 
     // Google Sheet / Drive file: a link the company shares ("Anyone with the link can view").
-    // The sheet is read every few minutes and each new row becomes a lead. See utils/sheetSync.js.
+    // The sheet is read every few seconds and each new row becomes a lead. See utils/sheetSync.js.
     sheet: {
       url: { type: String, trim: true }, // as pasted
       fetchUrl: { type: String, trim: true }, // the CSV / download address derived from it
@@ -92,6 +92,15 @@ const integrationSchema = new mongoose.Schema(
       lastRowCount: { type: Number },
       lastError: { type: String, trim: true },
       headers: { type: [String], default: undefined },
+      // The last read that found new rows: how many became leads, were added to an existing lead
+      // (same phone / email), or were skipped (no phone or email).
+      lastChange: {
+        at: { type: Date },
+        created: { type: Number },
+        merged: { type: Number },
+        failed: { type: Number },
+        error: { type: String },
+      },
       // Short hashes of rows already handled (imported, merged, or skipped on purpose), so a row
       // is only ever turned into a lead once however often the sheet is read.
       seen: { type: [String], select: false, default: undefined },

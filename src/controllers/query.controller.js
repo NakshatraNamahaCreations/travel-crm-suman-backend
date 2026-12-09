@@ -333,6 +333,10 @@ export const uploadQueriesCsv = asyncHandler(async (req, res) => {
 
   const destCache = new Map();
   const createdNumbers = [];
+  // No Sales Person picked: each lead goes through lead automation (Auto Assignment), the same
+  // as a website or sheet lead. Before, every row silently went to whoever uploaded the file.
+  const autoAssign = !req.body.owner;
+  let assigned = 0;
   const errors = [];
   let rowNum = 1; // header = row 1
 
@@ -373,12 +377,16 @@ export const uploadQueriesCsv = asyncHandler(async (req, res) => {
         },
       });
       createdNumbers.push(q.queryNumber);
+      if (autoAssign) {
+        const a = await assignLead(q, { actor: req.user._id }).catch(() => null);
+        if (a?.assigned) assigned += 1;
+      }
     } catch (e) {
       errors.push({ row: rowNum, error: e.message });
     }
   }
 
-  return ok(res, { created: createdNumbers.length, queryNumbers: createdNumbers, errors, totalRows: rows.length });
+  return ok(res, { created: createdNumbers.length, assigned, autoAssign, queryNumbers: createdNumbers, errors, totalRows: rows.length });
 });
 
 const CONVERTED_STATUSES = ['converted', 'on_trip', 'past'];

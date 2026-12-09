@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { authorize, can } from '../middleware/auth.js';
+import { can, roleOrCan } from '../middleware/auth.js';
 import {
   listIntegrations, getIntegration, createIntegration, updateIntegration, removeIntegration,
   rotateIntegration, listIntegrationLeads,
@@ -11,10 +11,11 @@ import {
 } from '../controllers/integrationIngest.controller.js';
 
 // Settings: Leads › Integrations. Mounted inside the tenant wall behind the `leads` module.
-// Admin/manager only — an integration holds the credentials that let outsiders create leads.
+// Admin/manager, or someone given "Lead Sources, Tracking & Assignment › Edit" — an integration
+// holds the credentials that let outsiders create leads, so it is never open by default.
 export const integrationRoutes = Router();
-const read = authorize('admin', 'manager');
-const edit = [authorize('admin', 'manager'), can('leads.edit')];
+const read = roleOrCan(['admin', 'manager'], 'leads.edit');
+const edit = can('leads.edit');
 
 integrationRoutes.get('/', read, listIntegrations);
 integrationRoutes.post('/', edit, createIntegration);

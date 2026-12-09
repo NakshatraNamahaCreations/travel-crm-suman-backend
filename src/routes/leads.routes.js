@@ -1,5 +1,8 @@
 import { Router } from 'express';
-import { protect, authorize, can } from '../middleware/auth.js';
+import { protect, can, roleOrCan } from '../middleware/auth.js';
+
+// Admin/manager always; anyone else only if given the matching "Lead Sources…" permission.
+const MGR = ['admin', 'manager'];
 import {
   leadReport, recentLeads, leadCampaigns, leadJourney, leadHealth, leadSetup,
 } from '../controllers/leadReport.controller.js';
@@ -39,10 +42,10 @@ router.get('/health', leadHealth);
 router.get('/setup', leadSetup);
 
 /* ── UTM capture ── */
-router.get('/capture', authorize('admin', 'manager'), getCapture);
+router.get('/capture', roleOrCan(MGR, 'leads.edit'), getCapture);
 router.patch('/capture', edit, updateCapture);
-router.post('/capture/test', authorize('admin', 'manager'), testCapture);
-router.get('/capture/install', authorize('admin', 'manager'), getInstall);
+router.post('/capture/test', roleOrCan(MGR, 'leads.edit'), testCapture);
+router.get('/capture/install', roleOrCan(MGR, 'leads.edit'), getInstall);
 router.post('/capture/rotate-token', edit, rotateIngestToken);
 
 /* ── Tracking links ── */
@@ -57,21 +60,21 @@ router.get('/ad-spend', listAdSpend);
 router.put('/ad-spend', edit, saveAdSpend);
 
 /* ── Assignment ── */
-router.get('/assignment/settings', authorize('admin', 'manager'), getAssignmentSettings);
+router.get('/assignment/settings', roleOrCan(MGR, 'leads.edit', 'leads.assign'), getAssignmentSettings);
 router.patch('/assignment/settings', edit, updateAssignmentSettings);
-router.get('/assignment/meta', authorize('admin', 'manager'), assignmentMeta);
+router.get('/assignment/meta', roleOrCan(MGR, 'leads.edit', 'leads.assign'), assignmentMeta);
 // Declared before '/assignment/rules/:id' so "reorder" is not read as a rule id.
 router.patch('/assignment/rules/reorder', edit, reorderRules);
-router.get('/assignment/rules', authorize('admin', 'manager'), listRules);
+router.get('/assignment/rules', roleOrCan(MGR, 'leads.edit', 'leads.assign'), listRules);
 router.post('/assignment/rules', edit, createRule);
 router.patch('/assignment/rules/:id', edit, updateRule);
 router.delete('/assignment/rules/:id', edit, removeRule);
-router.post('/assignment/simulate', authorize('admin', 'manager'), simulateAssignment);
-router.get('/assignment/team', authorize('admin', 'manager'), listTeamLoad);
+router.post('/assignment/simulate', roleOrCan(MGR, 'leads.edit', 'leads.assign'), simulateAssignment);
+router.get('/assignment/team', roleOrCan(MGR, 'leads.edit', 'leads.assign'), listTeamLoad);
 router.patch('/assignment/team/:userId', edit, updateRepAvailability);
-router.get('/assignment/log', authorize('admin', 'manager'), assignmentLog);
+router.get('/assignment/log', roleOrCan(MGR, 'leads.edit', 'leads.assign'), assignmentLog);
 router.post('/assignment/reassign/:queryId', assign, reassignLead);
-router.post('/assignment/sweep', authorize('admin', 'manager'), runSweep);
+router.post('/assignment/sweep', roleOrCan(MGR, 'leads.edit', 'leads.assign'), runSweep);
 
 // Last: a bare ':id' would otherwise swallow every path above it.
 router.get('/:id/journey', leadJourney);

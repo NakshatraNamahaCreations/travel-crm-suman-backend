@@ -389,8 +389,10 @@ export function quotationModernHtml(q, org = null) {
     <div style="height:0.8mm;background:${P}"></div><div style="height:0.5mm;background:${A}"></div>
   </div>`;
   const contact = [info.phone && `&#9742; ${esc(info.phone)}`, info.email && `&#9993; ${esc(info.email)}`, info.address && `&#8962; ${esc(info.address)}`].filter(Boolean);
+  // Page number on the right: Chrome fills .pageNumber in its own footer.
   const runningFooter = `${RESET}<div style="width:210mm;height:10mm;box-sizing:border-box;padding:0 9mm;display:flex;align-items:center;gap:5mm;background:${P};color:${onBand};font-size:2.7mm;${FONT}">
     ${contact.map((c) => `<span style="white-space:nowrap">${c}</span>`).join('')}
+    <span style="margin-left:auto;white-space:nowrap;font-weight:600">Page <span class="pageNumber"></span></span>
   </div>`;
   const furniture = `<template id="pdf-header" data-skip-first>${runningHeader}</template><template id="pdf-footer" data-skip-first>${runningFooter}</template>`;
   // Related short parts share a sheet: one part per sheet left pages like Inclusions and the
@@ -400,9 +402,13 @@ export function quotationModernHtml(q, org = null) {
     stay: [
       on('hotels') && hotelBlocks ? `${band('Hotels / Accommodations')}${hotelBlocks}` : '',
       transportPage || '',
+    ].filter(Boolean).join('<div class="gap"></div>'),
+    // Inclusions / exclusions come after the day plan: what is (and is not) covered reads as
+    // the summary of everything above it.
+    days: [
+      on('itinerary') && itineraryPage ? itineraryPage : '',
       on('inclusions') ? incExcPage : '',
     ].filter(Boolean).join('<div class="gap"></div>'),
-    days: on('itinerary') && itineraryPage ? itineraryPage : '',
     close: [
       on('terms') && termsHtml ? termsHtml : '',
       on('contact') || (on('whyUs') && info.whyUs.length) ? closingPage : '',
@@ -415,8 +421,11 @@ export function quotationModernHtml(q, org = null) {
       ? [page(info, [summaryPage, parts.stay, parts.days, parts.close].filter(Boolean).join('<div class="gap"></div>'))]
       // Pages: summary; where they stay; the day plan with the closing note (the closing
       // note alone used to leave a near-empty last page).
-      : [page(info, summaryPage), parts.stay && page(info, parts.stay),
-        (parts.days || parts.close) && page(info, [parts.days, parts.close].filter(Boolean).join('<div class="gap"></div>'))]),
+      // Then hotels, transport, the day plan, inclusions / exclusions and the closing note flow on
+      // as one sheet, in that order, so the day plan does not start on a fresh page and leave the
+      // end of the transport table alone on a near-empty one.
+      : [page(info, summaryPage),
+        (parts.stay || parts.days || parts.close) && page(info, [parts.stay, parts.days, parts.close].filter(Boolean).join('<div class="gap"></div>'))]),
   ].filter(Boolean).join('');
 
   return `<!doctype html><html><head><meta charset="utf-8">
@@ -461,7 +470,7 @@ body{font:13px/1.55 "Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--q-t
 .cv-logo-word{position:absolute;top:40px;left:34px;z-index:3;color:#fff;font-size:24px;font-weight:800;letter-spacing:.04em;text-shadow:0 2px 10px rgba(0,0,0,.4)}
 .cv-logo-word.dark{position:static;color:var(--q-primary);text-shadow:none}
 .cv-logo + .cv-logo-word{display:none}
-.cv-title{position:absolute;left:0;right:0;top:46%;z-index:3;text-align:center;color:#fff;padding:0 40px}
+.cv-title{position:absolute;left:0;right:0;top:46%;z-index:3;text-align:left;color:#fff;padding:0 34px}
 .cv-title h1{margin:0;font-size:68px;line-height:.98;font-weight:800;letter-spacing:-.01em;text-transform:uppercase;text-shadow:0 4px 22px rgba(0,0,0,.45)}
 .cv-tag{margin-top:14px;display:inline-block;background:rgba(255,255,255,.93);color:var(--q-primary);border-radius:7px;padding:7px 22px;font-size:19px;font-style:italic;font-weight:700}
 .cv-cards{position:absolute;left:34px;right:34px;bottom:84px;z-index:3;display:flex;gap:14px}

@@ -342,7 +342,7 @@ export function quotationPremiumHtml(q, org = null) {
   const onPrimary = readableOn(theme.colors.primary);
   const ink = theme.colors.text;
 
-  return `<!doctype html><html><head><meta charset="utf-8"/>
+  return `<!doctype html><html><head><meta charset="utf-8"/><meta name="pdf-page-numbers" content="skip-first"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
