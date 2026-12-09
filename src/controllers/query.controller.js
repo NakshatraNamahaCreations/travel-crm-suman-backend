@@ -14,7 +14,7 @@ import { WhatsappTemplate } from '../models/WhatsappTemplate.js';
 import { DEFAULT_WHATSAPP_TEMPLATES } from '../config/whatsappTemplates.js';
 import { resolveSessionId } from './whatsappConnection.controller.js';
 import { autoSendTemplate } from '../utils/autoWhatsapp.js';
-import { assignLead } from './leadAssignment.controller.js';
+import { assignLead, recordManualOwner } from './leadAssignment.controller.js';
 import { env } from '../config/env.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
 
@@ -252,6 +252,7 @@ export const createQuery = asyncHandler(async (req, res) => {
     if (assignment.assigned) populated = await Query.findById(item._id).populate(POPULATE);
   } else {
     assignment = { assigned: false, reason: 'owner_chosen', reasons: ['Owner was chosen by hand on the form.'] };
+    await recordManualOwner(item._id, item.owner, req.user._id, 'Owner chosen by hand on the form.');
   }
 
   // Populated first: the acknowledgement names the destination, which is a ref.
@@ -377,6 +378,7 @@ export const uploadQueriesCsv = asyncHandler(async (req, res) => {
         },
       });
       createdNumbers.push(q.queryNumber);
+      if (!autoAssign) await recordManualOwner(q._id, q.owner, req.user._id, 'Sales Person chosen on the file upload.');
       if (autoAssign) {
         const a = await assignLead(q, { actor: req.user._id }).catch(() => null);
         if (a?.assigned) assigned += 1;
@@ -400,8 +402,9 @@ export const updateQuery = asyncHandler(async (req, res) => {
   // converted quote (the booking, instalments and hotel lines all follow
   // it). Editing them here would put the trip out of step again, so those
   // changes are refused with a pointer to the right place.
-  const current = await Query.findById(req.params.id).select('status startDate nights pax');
+  const current = await Query.findById(req.params.id).select('status startDate nights pax owner');
   if (!current) throw ApiError.notFound('Query not found');
+  const ownerChanged = req.body.owner && String(req.body.owner) !== String(current.owner);
   if (CONVERTED_STATUSES.includes(current.status)) {
     const wantsStart = req.body.startDate !== undefined && !sameDay(req.body.startDate, current.startDate);
     const wantsNights = req.body.nights !== undefined && Number(req.body.nights) !== current.nights;
@@ -418,6 +421,7 @@ export const updateQuery = asyncHandler(async (req, res) => {
     new: true,
     runValidators: true,
   }).populate(POPULATE);
+  if (ownerChanged) await recordManualOwner(req.params.id, req.body.owner, req.user._id, 'Owner changed by hand on the trip.');
   if (!item) throw ApiError.notFound('Query not found');
   // Keep open quotes in step with the trip's edited basics — start date,
   // duration and traveller count flow into draft/sent quotes (via save() so

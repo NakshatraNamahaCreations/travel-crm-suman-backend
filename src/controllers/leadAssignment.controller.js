@@ -16,7 +16,9 @@ import { logActivity } from './activity.controller.js';
 import {
   decideAssignment, isAfterHours, describeCondition,
   CONDITION_FIELDS, CONDITION_OPS, ASSIGNMENT_METHODS, METHOD_KEYS,
+  onFloor, MANAGING_ROLES,
 } from '../utils/assignmentEngine.js';
+import { runWithTenant } from '../tenant/context.js';
 import { LEAD_CHANNELS, channelMeta } from '../config/leadChannels.js';
 import { ACTIVE_STATUSES } from '../constants/queryStatus.js';
 
@@ -166,7 +168,7 @@ async function previousOwnerFor(query, days) {
  * an agent just typed in or a guest just submitted — the lead is worth more than the routing,
  * so every failure comes back as a reason and the lead lands in the unassigned list.
  */
-export async function assignLead(query, { actor = null, settings = null } = {}) {
+export async function assignLead(query, { actor = null, settings = null, onlyIfMoved = false } = {}) {
   try {
     const cfg = settings || await LeadSettings.getFor();
     const asg = cfg.assignment || {};
@@ -217,6 +219,12 @@ export async function assignLead(query, { actor = null, settings = null } = {}) 
       unassignedReason: result.unassignedReason || null,
       actor,
     };
+
+    // Background share-out: a lead nobody can take, or that would land with its current owner,
+    // stays as it is — no log, no "unassigned" alert every few minutes.
+    if (onlyIfMoved && (!result.assignee || str(result.assignee._id) === str(query.owner))) {
+      return { assigned: false, reason: result.unassignedReason || 'same_owner', reasons: result.reasons };
+    }
 
     if (!result.assignee) {
       await AssignmentLog.create(log);
@@ -781,7 +789,8 @@ export const listTeamLoad = asyncHandler(async (req, res) => {
   ]);
   const callBy = new Map(calls.map((c) => [str(c._id), Math.round((c.total / c.n) * 10) / 10]));
 
-  return ok(res, reps.map((r) => {
+  // Only the people automatic sharing can pick: admins and managers are not in the rotation.
+  return ok(res, reps.filter(onFloor).map((r) => {
     const blocked = r.acceptsLeads === false ? 'is switched off for new leads'
       : r.awayUntil ? (r.awayReason ? 'is away (' + r.awayReason + ')' : 'is away')
         : !afterHours && r.nightShift ? 'is on the night shift'
@@ -950,3 +959,92 @@ export const reassignLead = asyncHandler(async (req, res) => {
 
 // POST /api/leads/assignment/sweep — run the SLA sweep now (used by the page's refresh).
 export const runSweep = asyncHandler(async (req, res) => ok(res, await sweepSla({ force: true })));
+
+// POST /api/leads/assignment/share-out  { dryRun? }
+// Open leads (new / in progress) still held by admins and managers, handed to the sales team
+// through the same rules, limits and leave as a new lead. Leads assigned before admins were
+// taken out of the rotation stay with them otherwise. dryRun only counts.
+export const shareOutManagerLeads = asyncHandler(async (req, res) => {
+  const cfg = await LeadSettings.getFor();
+  if (!req.body?.dryRun && !cfg.assignment?.autoAssign) throw ApiError.badRequest('Switch on automatic assignment first');
+  return ok(res, await shareOutManagerLeadsNow({ actor: req.user._id, dryRun: !!req.body?.dryRun, settings: cfg }));
+});
+
+/** The open leads admins / managers hold that the sales team should have instead. */
+async function leadsToShareOut() {
+  const managers = await User.find({ role: { $in: MANAGING_ROLES } }).select('_id').lean();
+  if (!managers.length) return [];
+  const leads = await Query.find({ owner: { $in: managers.map((m) => m._id) }, status: { $in: ACTIVE_STATUSES } })
+    .sort('createdAt').limit(500)
+    .select('queryNumber guest owner attribution destinations status pax nights startDate source tags');
+  if (!leads.length) return [];
+  // Kept where they are: a lead someone gave this person by hand (or the person chose to keep),
+  // and a lead a rule sends to this person by name.
+  const logs = await AssignmentLog.find({ query: { $in: leads.map((q) => q._id) }, assignedTo: { $ne: null } })
+    .select('query assignedTo manual rule').lean();
+  const ruleIds = [...new Set(logs.filter((l) => !l.manual && l.rule).map((l) => str(l.rule)))];
+  const namedRules = new Set((await AssignmentRule.find({ _id: { $in: ruleIds }, targetType: 'user' }).select('_id').lean()).map((r) => str(r._id)));
+  const keep = new Set(logs
+    .filter((l) => l.manual || (l.rule && namedRules.has(str(l.rule))))
+    .map((l) => str(l.query) + ':' + str(l.assignedTo)));
+  return leads.filter((q) => !keep.has(str(q._id) + ':' + str(q.owner)));
+}
+
+/** Moves those leads through the normal rules and limits. Runs inside a tenant context. */
+export async function shareOutManagerLeadsNow({ actor = null, dryRun = false, settings = null } = {}) {
+  const leads = await leadsToShareOut();
+  if (dryRun) return { total: leads.length };
+  const cfg = settings || await LeadSettings.getFor();
+  if (!cfg.assignment?.autoAssign || !leads.length) return { total: leads.length, moved: 0, left: leads.length, reasons: {} };
+  let moved = 0;
+  const reasons = {};
+  for (const q of leads) {
+    const r = await assignLead(q, { actor, settings: cfg, onlyIfMoved: true }).catch((e) => ({ assigned: false, reason: e.message }));
+    if (r.assigned) moved += 1;
+    else reasons[r.reason || 'unknown'] = (reasons[r.reason || 'unknown'] || 0) + 1;
+  }
+  return { total: leads.length, moved, left: leads.length - moved, reasons };
+}
+
+/** Writes down that a person was given a lead by hand, so the share-out leaves it with them. */
+export async function recordManualOwner(queryId, ownerId, actorId, why) {
+  if (!queryId || !ownerId) return;
+  await AssignmentLog.create({
+    query: queryId,
+    assignedTo: ownerId,
+    method: 'direct',
+    manual: true,
+    actor: actorId || null,
+    reasons: [why || 'Chosen by hand.'],
+    // Nobody is waiting on a first call for a lead the owner picked themselves.
+    slaSettledAt: new Date(),
+  }).catch(() => {});
+}
+
+let sharing = false;
+/**
+ * Every 5 minutes, in every company with automatic assignment on: open leads still held by an
+ * admin or manager go to the sales team (rules, limits and leave respected). LEAD_SHARE_OUT=false
+ * turns it off.
+ */
+export function startLeadShareOut() {
+  if (process.env.LEAD_SHARE_OUT === 'false') return;
+  const run = async () => {
+    if (sharing) return;
+    sharing = true;
+    try {
+      const orgs = await LeadSettings.find({ 'assignment.autoAssign': true }).select('organization').lean();
+      for (const { organization } of orgs) {
+        if (!organization) continue;
+        const r = await runWithTenant(organization, () => shareOutManagerLeadsNow()).catch(() => null);
+        if (r?.moved) console.log('[lead-share-out] ' + organization + ': ' + r.moved + ' lead(s) moved to the sales team'); // eslint-disable-line no-console
+      }
+    } catch (e) {
+      console.error('[lead-share-out]', e.message); // eslint-disable-line no-console
+    } finally {
+      sharing = false;
+    }
+  };
+  setTimeout(run, 30 * 1000).unref();
+  setInterval(run, 5 * 60 * 1000).unref();
+}

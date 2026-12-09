@@ -48,6 +48,11 @@ export const METHOD_KEYS = ASSIGNMENT_METHODS.map((m) => m.key);
 const str = (v) => (v === undefined || v === null ? '' : String(v));
 const idList = (v) => (Array.isArray(v) ? v.map(str) : [str(v)]).filter(Boolean);
 
+// Admins and managers run the floor; automatic sharing goes to the staff who work the leads.
+// They still get a lead when a rule names them as the person to send it to.
+export const MANAGING_ROLES = ['admin', 'manager'];
+export const onFloor = (rep) => !MANAGING_ROLES.includes(rep?.role);
+
 /** Pulls the comparable value for a condition field off a normalized lead. */
 function leadValue(lead, field) {
   switch (field) {
@@ -226,7 +231,7 @@ export function decideAssignment({
   // A guest who has enquired before goes back to the person who already knows them, ahead of
   // any rule: continuity is worth more than an even spread.
   if (settings.fairness?.repeatToSameRep && previousOwner) {
-    const prev = reps.find((r) => str(r._id) === str(previousOwner));
+    const prev = reps.find((r) => str(r._id) === str(previousOwner) && onFloor(r));
     if (prev) {
       const blocked = availability(prev, { afterHours: nightPool });
       if (!blocked) {
@@ -257,7 +262,7 @@ export function decideAssignment({
   // lead unassigned with its SLA clock already running.
   let pool;
   if (nightPool) {
-    pool = reps.filter((r) => r.nightShift);
+    pool = reps.filter((r) => r.nightShift && onFloor(r));
     if (!pool.length) {
       // Falling back to the day team here would assign a lead to someone asleep and then
       // escalate it against them, so it waits instead.
@@ -269,9 +274,9 @@ export function decideAssignment({
     const wanted = idList(matched.targetUsers);
     pool = reps.filter((r) => wanted.includes(str(r._id)));
   } else if (matched.targetType === 'team' && matched.targetTeam) {
-    pool = reps.filter((r) => str(r.team) === str(matched.targetTeam));
+    pool = reps.filter((r) => str(r.team) === str(matched.targetTeam) && onFloor(r));
   } else {
-    pool = reps;
+    pool = reps.filter(onFloor);
   }
 
   const available = [];

@@ -18,7 +18,7 @@ import {
   listRules, createRule, updateRule, removeRule, reorderRules,
   assignmentMeta, simulateAssignment,
   listTeamLoad, updateRepAvailability,
-  assignmentLog, reassignLead, runSweep,
+  assignmentLog, reassignLead, runSweep, shareOutManagerLeads,
 } from '../controllers/leadAssignment.controller.js';
 
 // Lead Sources & Assignment. Mounted inside the tenant wall, gated on the `leads` module.
@@ -74,6 +74,7 @@ router.get('/assignment/team', roleOrCan(MGR, 'leads.edit', 'leads.assign'), lis
 router.patch('/assignment/team/:userId', edit, updateRepAvailability);
 router.get('/assignment/log', roleOrCan(MGR, 'leads.edit', 'leads.assign'), assignmentLog);
 router.post('/assignment/reassign/:queryId', assign, reassignLead);
+router.post('/assignment/share-out', assign, shareOutManagerLeads);
 router.post('/assignment/sweep', roleOrCan(MGR, 'leads.edit', 'leads.assign'), runSweep);
 
 // Last: a bare ':id' would otherwise swallow every path above it.
