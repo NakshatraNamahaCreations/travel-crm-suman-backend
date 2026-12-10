@@ -2,6 +2,7 @@ import { Integration } from '../models/Integration.js';
 import { runWithTenant } from '../tenant/context.js';
 import { listForms, listFormLeads } from './metaGraph.js';
 import { processMetaLead } from '../controllers/integrationIngest.controller.js';
+import { runIfFree } from './leadLock.js';
 
 // Pulls leads Meta already holds for every enabled Page of one integration, and the scheduler
 // that does it automatically.
@@ -12,9 +13,23 @@ import { processMetaLead } from '../controllers/integrationIngest.controller.js'
 // paths dedupe on Meta's lead id, so a lead seen by both becomes one trip.
 
 const DAY = 86400000;
-const AUTO_SYNC_EVERY_MS = 10 * 60 * 1000;
+// Every 30 seconds by default (META_SYNC_SECONDS, at least 15). Faster would run into Meta's
+// limit on how often an app may ask; the webhook is what makes leads appear within seconds.
+const AUTO_SYNC_EVERY_MS = Math.max(15, Number(process.env.META_SYNC_SECONDS) || 30) * 1000;
 // Overlap with the previous run so a lead created while a run was in flight is not skipped.
-const OVERLAP_MS = 5 * 60 * 1000;
+const OVERLAP_MS = 2 * 60 * 1000;
+// After Meta says "too many calls", that integration rests for this long.
+const RATE_LIMIT_PAUSE_MS = 10 * 60 * 1000;
+const pausedUntil = new Map();
+// The same error is written to the integration's log at most once per 10 minutes.
+const lastError = new Map();
+function recordOnce(id, message) {
+  const prev = lastError.get(String(id));
+  if (prev && prev.message === message && Date.now() - prev.at < RATE_LIMIT_PAUSE_MS) return Promise.resolve();
+  lastError.set(String(id), { message, at: Date.now() });
+  return Integration.record(id, { kind: 'error', message }).catch(() => {});
+}
+const isRateLimit = (msg) => /limit|too many|#4\b|#17\b|#32\b|#613\b/i.test(String(msg || ''));
 
 /** @param doc Integration loaded with +meta.pages.accessToken +meta.pageAccessToken. Must run
  *  inside the integration's tenant context. */
@@ -41,6 +56,8 @@ export async function syncMetaIntegration(doc, { since } = {}) {
       counts.errors.push(`${page.name}: ${e.message}`);
       continue;
     }
+    // Archived forms cannot receive leads; asking about them only spends Meta's call limit.
+    forms = forms.filter((f) => f.status !== 'ARCHIVED');
     counts.forms += forms.length;
     for (const form of forms) {
       const leads = await listFormLeads(form.id, page.accessToken, from).catch((e) => {
@@ -86,16 +103,21 @@ async function runAutoSync() {
     }).select('+meta.pages.accessToken +meta.pageAccessToken +meta.appSecret');
 
     for (const doc of rows) {
+      if ((pausedUntil.get(String(doc._id)) || 0) > Date.now()) continue;
       try {
-        const r = await runWithTenant(doc.organization, () => syncMetaIntegration(doc));
+        // One run per integration at a time across every pm2 process: two processes reading the
+        // same forms together is what used to import the same lead twice.
+        const r = await runIfFree(`meta-sync:${doc._id}`, () => runWithTenant(doc.organization, () => syncMetaIntegration(doc)));
+        if (r.skipped) continue;
+        if (r.errors.some(isRateLimit)) pausedUntil.set(String(doc._id), Date.now() + RATE_LIMIT_PAUSE_MS);
         if (r.created || r.merged) {
           console.log(`[meta-sync] ${doc.name}: ${r.created} new, ${r.merged} merged`);
         }
         if (r.errors.length) {
-          await Integration.record(doc._id, { kind: 'error', message: `Automatic import: ${r.errors[0]}` }).catch(() => {});
+          await recordOnce(doc._id, `Automatic import: ${r.errors[0]}`);
         }
       } catch (e) {
-        await Integration.record(doc._id, { kind: 'error', message: `Automatic import failed: ${e.message}` }).catch(() => {});
+        await recordOnce(doc._id, `Automatic import failed: ${e.message}`);
       }
     }
   } catch (e) {
@@ -108,6 +130,6 @@ async function runAutoSync() {
 /** Starts the background import. Set META_AUTO_SYNC=false to turn it off. */
 export function startMetaAutoSync() {
   if (process.env.META_AUTO_SYNC === 'false') return;
-  setTimeout(runAutoSync, 60 * 1000).unref();
+  setTimeout(runAutoSync, 15 * 1000).unref();
   setInterval(runAutoSync, AUTO_SYNC_EVERY_MS).unref();
 }

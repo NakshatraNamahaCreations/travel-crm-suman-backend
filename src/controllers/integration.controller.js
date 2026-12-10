@@ -378,3 +378,51 @@ export const metaSync = asyncHandler(async (req, res) => {
     throw e;
   }
 });
+
+/* ── Duplicate clean-up ──────────────────────────────────────────────────── */
+
+// POST /api/integrations/:id/remove-duplicates  { dryRun }
+// Before leads were locked per person (utils/leadLock.js), the same Meta lead could arrive twice
+// at once and become two trips. This removes the later copies of one person (same phone or
+// email) from this integration — but only copies nobody has worked on: still New Query, no
+// quotation, no comment, no lead-quality mark. The first trip of each person is always kept.
+export const removeDuplicateLeads = asyncHandler(async (req, res) => {
+  const doc = await load(req.params.id, '_id type');
+  const { Quote } = await import('../models/Quote.js');
+  const { Comment } = await import('../models/Comment.js');
+  const { AssignmentLog } = await import('../models/AssignmentLog.js');
+
+  const rows = await Query.find({ 'attribution.raw._integration': String(doc._id) })
+    .sort('createdAt')
+    .select('_id queryNumber status guest leadQuality createdAt')
+    .lean();
+  const firstFor = new Map();
+  const candidates = [];
+  for (const q of rows) {
+    const keys = [
+      ...(q.guest?.phones || []).map((p) => p.number && `p:${String(p.number).replace(/\D/g, '').slice(-10)}`),
+      q.guest?.email && `e:${String(q.guest.email).toLowerCase()}`,
+    ].filter(Boolean);
+    const first = keys.map((k) => firstFor.get(k)).find(Boolean);
+    if (first) candidates.push({ q, keptNumber: first.queryNumber });
+    else keys.forEach((k) => firstFor.set(k, q));
+  }
+
+  const ids = candidates.map((c) => c.q._id);
+  const [quoted, commented] = await Promise.all([
+    Quote.distinct('query', { query: { $in: ids } }),
+    Comment.distinct('query', { query: { $in: ids } }),
+  ]);
+  const worked = new Set([...quoted, ...commented].map(String));
+  const removable = candidates.filter(({ q }) => q.status === 'new_query' && !q.leadQuality?.status && !worked.has(String(q._id)));
+
+  const list = removable.map(({ q, keptNumber }) => ({ queryNumber: q.queryNumber, name: q.guest?.name, keptNumber }));
+  if (req.body?.dryRun || !removable.length) {
+    return ok(res, { duplicates: candidates.length, removable: removable.length, kept: candidates.length - removable.length, list });
+  }
+  const rmIds = removable.map(({ q }) => q._id);
+  await Query.deleteMany({ _id: { $in: rmIds } });
+  await AssignmentLog.deleteMany({ query: { $in: rmIds } }).catch(() => {});
+  await Integration.updateOne({ _id: doc._id }, { $inc: { 'stats.leads': -rmIds.length, 'stats.duplicates': rmIds.length } }).catch(() => {});
+  return ok(res, { duplicates: candidates.length, removed: rmIds.length, kept: candidates.length - removable.length, list });
+});

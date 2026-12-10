@@ -379,6 +379,17 @@ h1, h2, h3, .serif { font-family: 'Cormorant Garamond', Garamond, Georgia, serif
 .cv-house { font-size: 8.5pt; letter-spacing: 0.42em; text-transform: uppercase; font-weight: 400; }
 
 .cv-mid { margin: auto 0; text-align: left; }
+/* With a photo the title sits on its own solid panel at the foot of the cover. Banner photos
+   often carry their own lettering ("JAMMU & KASHMIR", a tagline); type laid straight over that
+   reads as two titles fighting. The panel covers whatever is under it. */
+.cover.lit .cv-mid {
+  margin: auto -10mm 6mm; padding: 8mm 10mm 7mm;
+  background: var(--brand-dk);
+  border-top: 1px solid rgba(255,255,255,0.32); border-bottom: 1px solid rgba(255,255,255,0.32);
+  box-shadow: 0 10px 34px rgba(0,0,0,0.35);
+}
+.cover.lit .cv-mid h1 { margin-top: 5mm; font-size: 40pt; text-shadow: none; }
+.cover.lit .cv-veil { background: linear-gradient(180deg, rgba(10,16,30,0.42) 0%, rgba(10,16,30,0.10) 40%, rgba(10,16,30,0.55) 100%); }
 .cv-rule { width: 54px; height: 1px; background: rgba(255,255,255,0.62); margin: 0; }
 .cv-mid h1 { font-size: 46pt; font-weight: 300; letter-spacing: 0.1em; text-transform: uppercase; margin: 7mm 0 0; text-shadow: 0 2px 26px rgba(0,0,0,0.34); }
 .cv-sub { font-family: 'Cormorant Garamond', Georgia, serif; font-style: italic; font-size: 15pt; font-weight: 300; opacity: 0.93; margin: 3mm 0 7mm; }

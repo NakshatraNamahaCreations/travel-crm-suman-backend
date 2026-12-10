@@ -50,3 +50,21 @@ export async function withLeadLock(orgId, keys, fn) {
     if (held.length) await IngestLock.deleteMany({ _id: { $in: held } }).catch(() => {});
   }
 }
+
+/**
+ * Non-blocking: runs fn only if nobody else (any pm2 process) holds `id`, else returns
+ * { skipped: true }. Used so one background job is not run twice at once.
+ */
+export async function runIfFree(id, fn) {
+  try {
+    await IngestLock.create({ _id: id });
+  } catch (e) {
+    if (e?.code === 11000) return { skipped: true };
+    throw e;
+  }
+  try {
+    return await fn();
+  } finally {
+    await IngestLock.deleteOne({ _id: id }).catch(() => {});
+  }
+}

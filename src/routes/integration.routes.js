@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { can, roleOrCan } from '../middleware/auth.js';
 import {
   listIntegrations, getIntegration, createIntegration, updateIntegration, removeIntegration,
-  rotateIntegration, listIntegrationLeads,
+  rotateIntegration, listIntegrationLeads, removeDuplicateLeads,
   metaConnectUrl, metaRefresh, metaTogglePage, metaSync, sheetPreview, sheetSync,
 } from '../controllers/integration.controller.js';
 import {
@@ -30,6 +30,7 @@ integrationRoutes.post('/:id/meta/refresh', edit, metaRefresh);
 integrationRoutes.patch('/:id/meta/pages/:pageId', edit, metaTogglePage);
 integrationRoutes.post('/:id/meta/sync', edit, metaSync);
 integrationRoutes.post('/:id/sheet/sync', edit, sheetSync);
+integrationRoutes.post('/:id/remove-duplicates', edit, removeDuplicateLeads);
 
 // PUBLIC receivers, mounted under /public outside the auth wall. The token is the credential.
 // Limits are per IP; Google's and Meta's delivery servers are few, so these are generous.
