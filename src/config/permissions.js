@@ -35,9 +35,73 @@ export const ACTION_LABELS = {
   assign: 'Reassign leads',
 };
 
-export const ALL_PERMISSIONS = PERMISSION_MODULES.flatMap((m) =>
-  m.actions.map((a) => `${m.key}.${a}`)
-);
+// Pages under each top menu. Each page is a "view.<id>" key: ticked, the page shows in the
+// menu and opens; unticked, it is hidden. `roles` are the staff roles that see it by default
+// (admins and managers always see everything). `via` lists action keys that also open it for a
+// person given one of them by hand before page ticks existed, so nobody loses a page they had.
+const STAFF = ['sales', 'operations', 'accounts'];
+export const PAGE_SECTIONS = [
+  { key: 'trips', label: 'Trips', modules: ['trips', 'quotes', 'imports'], pages: [
+    { id: 'trips', label: 'Trips', roles: STAFF },
+    { id: 'sales_reports', label: 'Sales Reports', roles: STAFF },
+    { id: 'trip_plan_requests', label: 'Trip Plan Requests', roles: STAFF },
+  ] },
+  { key: 'leads', label: 'Leads', modules: ['leads'], pages: [
+    { id: 'lead_sources', label: 'Lead Sources', roles: STAFF },
+    { id: 'lead_assignment', label: 'Auto Assignment', via: ['leads.edit', 'leads.assign'] },
+    { id: 'lead_integrations', label: 'Integrations', via: ['leads.edit'] },
+    { id: 'tracking_links', label: 'Tracking Links', roles: STAFF },
+    { id: 'utm_capture', label: 'UTM Capture', via: ['leads.edit'] },
+    { id: 'lead_setup', label: 'Setup', via: ['leads.edit'] },
+  ] },
+  { key: 'bookings', label: 'Bookings', modules: ['bookings'], pages: [
+    { id: 'bookings', label: 'All Bookings', roles: STAFF },
+    { id: 'hotel_bookings', label: 'Hotel Bookings', roles: STAFF },
+    { id: 'hotel_checkins', label: 'Hotel Check-In/Outs', roles: STAFF },
+    { id: 'operational_bookings', label: 'Operational Bookings', roles: STAFF },
+    { id: 'quote_bookings_diff', label: 'Quote Bookings Diff', roles: STAFF },
+  ] },
+  { key: 'accounting', label: 'Accounting', modules: ['payments', 'invoices', 'accounting'], pages: [
+    { id: 'incoming_payments', label: 'Incoming Payments', roles: ['accounts'], via: ['payments.create', 'payments.cancel'] },
+    { id: 'outgoing_payments', label: 'Outgoing Payments', roles: ['accounts'], via: ['payments.create', 'payments.cancel'] },
+    { id: 'invoices', label: 'Invoices', roles: ['accounts'], via: ['invoices.create', 'invoices.edit', 'invoices.delete'] },
+    { id: 'trip_check_in_out', label: 'Trip Check In/Out Report', roles: ['accounts'], via: ['accounting.create', 'accounting.edit', 'accounting.delete'] },
+    { id: 'accounts', label: 'Accounts', roles: ['accounts'], via: ['accounting.create', 'accounting.edit', 'accounting.delete'] },
+    { id: 'transactions', label: 'Transactions', roles: ['accounts'], via: ['accounting.create', 'accounting.edit', 'accounting.delete'] },
+  ] },
+  { key: 'services', label: 'Services', modules: ['hotels', 'transport', 'activities'], pages: [
+    { id: 'hotels', label: 'Hotels', roles: ['operations'], via: ['hotels.create', 'hotels.edit', 'hotels.delete'] },
+    { id: 'hotel_prices', label: 'Hotel Prices', roles: ['operations'], via: ['hotels.create', 'hotels.edit', 'hotels.delete'] },
+    { id: 'transport', label: 'Transport', roles: ['operations'], via: ['transport.create', 'transport.edit', 'transport.delete'] },
+    { id: 'transport_prices', label: 'Transport Prices', roles: ['operations'], via: ['transport.create', 'transport.edit', 'transport.delete'] },
+    { id: 'activities', label: 'Travel Activities', roles: ['operations'], via: ['activities.create', 'activities.edit', 'activities.delete'] },
+    { id: 'activity_prices', label: 'Travel Activity Prices', roles: ['operations'], via: ['activities.create', 'activities.edit', 'activities.delete'] },
+  ] },
+  { key: 'whatsapp', label: 'WhatsApp', modules: ['whatsapp'], pages: [
+    { id: 'whatsapp_connection', label: 'Connection', via: ['whatsapp.create', 'whatsapp.edit', 'whatsapp.delete'] },
+    { id: 'whatsapp_templates', label: 'Message Templates', via: ['whatsapp.create', 'whatsapp.edit', 'whatsapp.delete'] },
+  ] },
+  { key: 'settings', label: 'Settings', modules: ['users', 'settings', 'teams', 'masterdata'], pages: [
+    { id: 'users', label: 'Users & Roles', via: ['users.create', 'users.edit', 'users.delete'] },
+    { id: 'org_profile', label: 'Organization Profile', via: ['settings.edit'] },
+    { id: 'quotation_template', label: 'Quotation Template', via: ['settings.edit'] },
+    { id: 'terms_policies', label: 'Terms & Policies', via: ['settings.edit'] },
+    { id: 'organization_teams', label: 'Organization & Teams', via: ['teams.create', 'teams.edit', 'teams.delete'] },
+    { id: 'destinations', label: 'Destinations', via: ['masterdata.create', 'masterdata.edit', 'masterdata.delete'] },
+    { id: 'cities', label: 'Cities / Towns', via: ['masterdata.create', 'masterdata.edit', 'masterdata.delete'] },
+    { id: 'states', label: 'States / Regions', via: ['masterdata.create', 'masterdata.edit', 'masterdata.delete'] },
+    { id: 'inclusions_exclusions', label: 'Inclusions & Exclusions', via: ['masterdata.create', 'masterdata.edit', 'masterdata.delete'] },
+  ] },
+];
+export const PAGES = PAGE_SECTIONS.flatMap((s) => s.pages.map((pg) => ({ ...pg, key: 'view.' + pg.id, section: s.key })));
+export const VIEW_PERMISSIONS = PAGES.map((pg) => pg.key);
+const isView = (k) => String(k).startsWith('view.');
+const pageViewsFor = (role) => PAGES.filter((pg) => (pg.roles || []).includes(role)).map((pg) => pg.key);
+
+export const ALL_PERMISSIONS = [
+  ...PERMISSION_MODULES.flatMap((m) => m.actions.map((a) => `${m.key}.${a}`)),
+  ...VIEW_PERMISSIONS,
+];
 
 // Roles that implicitly hold every permission.
 export const SUPER_ROLES = ['admin', 'manager'];
@@ -49,7 +113,7 @@ const BASE = [
   // avoid changing anyone's existing access when these keys were introduced.
   'quotes.create', 'quotes.edit',
 ];
-export const ROLE_DEFAULTS = {
+const ROLE_ACTIONS = {
   sales: [...BASE],
   operations: [
     ...BASE,
@@ -66,6 +130,9 @@ export const ROLE_DEFAULTS = {
     'accounting.create', 'accounting.edit', 'accounting.delete',
   ],
 };
+export const ROLE_DEFAULTS = Object.fromEntries(
+  Object.entries(ROLE_ACTIONS).map(([role, keys]) => [role, [...keys, ...pageViewsFor(role)]])
+);
 
 /**
  * What a role grants before any per-user override.
@@ -85,7 +152,16 @@ export function roleDefaults(role, custom = null) {
   if (SUPER_ROLES.includes(role)) return ALL_PERMISSIONS;
 
   const saved = custom && (typeof custom.get === 'function' ? custom.get(role) : custom[role]);
-  if (Array.isArray(saved)) return saved.filter((k) => ALL_PERMISSIONS.includes(k));
+  if (Array.isArray(saved)) {
+    const list = saved.filter((k) => ALL_PERMISSIONS.includes(k));
+    // A list saved before page ticks existed has none: it keeps the pages the role saw then
+    // (its built-in pages, plus any page one of its saved actions opened).
+    if (!list.some(isView)) {
+      const pages = PAGES.filter((pg) => (pg.roles || []).includes(role) || (pg.via || []).some((k) => list.includes(k)));
+      return [...list, ...pages.map((pg) => pg.key)];
+    }
+    return list;
+  }
   return ROLE_DEFAULTS[role] || [];
 }
 
@@ -111,7 +187,14 @@ export function userCan(user, key, custom = null) {
   if (!user) return false;
   const ov = readOverride(user.permissionOverrides, key);
   if (ov !== undefined && ov !== null) return !!ov;
-  return roleDefaults(user.role, custom).includes(key);
+  if (roleDefaults(user.role, custom).includes(key)) return true;
+  // A page nobody ticked or unticked for this person still opens when they were given one of
+  // its actions by hand (e.g. a sales user ticked for "Hotels › Create" keeps Services › Hotels).
+  if (isView(key)) {
+    const page = PAGES.find((pg) => pg.key === key);
+    return !!page?.via?.some((k) => readOverride(user.permissionOverrides, k) === true);
+  }
+  return false;
 }
 
 // Flat list of every permission this user effectively holds (sent to the client).

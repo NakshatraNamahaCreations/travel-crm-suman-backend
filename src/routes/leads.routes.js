@@ -42,10 +42,10 @@ router.get('/health', leadHealth);
 router.get('/setup', leadSetup);
 
 /* ── UTM capture ── */
-router.get('/capture', roleOrCan(MGR, 'leads.edit'), getCapture);
+router.get('/capture', roleOrCan(MGR, 'leads.edit', 'view.utm_capture'), getCapture);
 router.patch('/capture', edit, updateCapture);
 router.post('/capture/test', roleOrCan(MGR, 'leads.edit'), testCapture);
-router.get('/capture/install', roleOrCan(MGR, 'leads.edit'), getInstall);
+router.get('/capture/install', roleOrCan(MGR, 'leads.edit', 'view.utm_capture'), getInstall);
 router.post('/capture/rotate-token', edit, rotateIngestToken);
 
 /* ── Tracking links ── */
@@ -60,19 +60,19 @@ router.get('/ad-spend', listAdSpend);
 router.put('/ad-spend', edit, saveAdSpend);
 
 /* ── Assignment ── */
-router.get('/assignment/settings', roleOrCan(MGR, 'leads.edit', 'leads.assign'), getAssignmentSettings);
+router.get('/assignment/settings', roleOrCan(MGR, 'leads.edit', 'leads.assign', 'view.lead_assignment'), getAssignmentSettings);
 router.patch('/assignment/settings', edit, updateAssignmentSettings);
-router.get('/assignment/meta', roleOrCan(MGR, 'leads.edit', 'leads.assign'), assignmentMeta);
+router.get('/assignment/meta', roleOrCan(MGR, 'leads.edit', 'leads.assign', 'view.lead_assignment'), assignmentMeta);
 // Declared before '/assignment/rules/:id' so "reorder" is not read as a rule id.
 router.patch('/assignment/rules/reorder', edit, reorderRules);
-router.get('/assignment/rules', roleOrCan(MGR, 'leads.edit', 'leads.assign'), listRules);
+router.get('/assignment/rules', roleOrCan(MGR, 'leads.edit', 'leads.assign', 'view.lead_assignment'), listRules);
 router.post('/assignment/rules', edit, createRule);
 router.patch('/assignment/rules/:id', edit, updateRule);
 router.delete('/assignment/rules/:id', edit, removeRule);
 router.post('/assignment/simulate', roleOrCan(MGR, 'leads.edit', 'leads.assign'), simulateAssignment);
-router.get('/assignment/team', roleOrCan(MGR, 'leads.edit', 'leads.assign'), listTeamLoad);
+router.get('/assignment/team', roleOrCan(MGR, 'leads.edit', 'leads.assign', 'view.lead_assignment'), listTeamLoad);
 router.patch('/assignment/team/:userId', edit, updateRepAvailability);
-router.get('/assignment/log', roleOrCan(MGR, 'leads.edit', 'leads.assign'), assignmentLog);
+router.get('/assignment/log', roleOrCan(MGR, 'leads.edit', 'leads.assign', 'view.lead_assignment'), assignmentLog);
 router.post('/assignment/reassign/:queryId', assign, reassignLead);
 router.post('/assignment/share-out', assign, shareOutManagerLeads);
 router.post('/assignment/sweep', roleOrCan(MGR, 'leads.edit', 'leads.assign'), runSweep);

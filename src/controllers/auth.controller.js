@@ -24,7 +24,8 @@ const withPermissions = (user) => {
   // Resolved against this company's own role policy, so what the browser hides matches
   // what the server refuses.
   const policy = user.organization?.rolePermissions || null;
-  return { ...json, permissions: effectivePermissions(user, policy) };
+  // pagePerms: this server sends a "view.<page>" tick per menu page, so the panel hides pages by tick.
+  return { ...json, permissions: effectivePermissions(user, policy), pagePerms: true };
 };
 
 // There is no public registration. Tenant companies are created by the

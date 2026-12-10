@@ -14,7 +14,7 @@ import {
 // Admin/manager, or someone given "Lead Sources, Tracking & Assignment › Edit" — an integration
 // holds the credentials that let outsiders create leads, so it is never open by default.
 export const integrationRoutes = Router();
-const read = roleOrCan(['admin', 'manager'], 'leads.edit');
+const read = roleOrCan(['admin', 'manager'], 'leads.edit', 'view.lead_integrations');
 const edit = can('leads.edit');
 
 integrationRoutes.get('/', read, listIntegrations);
