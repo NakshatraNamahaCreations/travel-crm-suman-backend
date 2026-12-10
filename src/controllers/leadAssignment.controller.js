@@ -40,7 +40,8 @@ const str = (v) => (v === undefined || v === null ? '' : String(v));
  * silently starves whoever it over-counts.
  */
 export async function loadReps() {
-  const users = await User.find({ role: { $in: SALES_ROLES } })
+  // Disabled accounts never receive leads.
+  const users = await User.find({ role: { $in: SALES_ROLES }, isActive: { $ne: false } })
     .select('name email role team leads')
     .lean();
   if (!users.length) return [];
@@ -972,13 +973,14 @@ export const shareOutManagerLeads = asyncHandler(async (req, res) => {
 
 /** The open leads admins / managers hold that the sales team should have instead. */
 async function leadsToShareOut() {
-  const managers = await User.find({ role: { $in: MANAGING_ROLES } }).select('_id').lean();
-  // Also leads with no owner at all: one that arrived while nobody could take it is retried
-  // here until someone can, instead of waiting forever.
-  const leads = await Query.find({
-    status: { $in: ACTIVE_STATUSES },
-    $or: [{ owner: { $in: managers.map((m) => m._id) } }, { owner: null }],
-  })
+  // Open leads stay with active staff who work them. Everything else is shared out: leads held
+  // by an admin or manager, leads with no owner (arrived while nobody could take them), and
+  // leads whose owner was deleted or disabled — those showed "—" as Sales Person and waited forever.
+  const users = await User.find({ role: { $ne: 'owner' } }).select('_id role +isActive').lean();
+  const active = users.filter((u) => u.isActive !== false);
+  const stay = active.filter((u) => !MANAGING_ROLES.includes(u.role)).map((u) => u._id);
+  const activeManagers = new Set(active.filter((u) => MANAGING_ROLES.includes(u.role)).map((u) => str(u._id)));
+  const leads = await Query.find({ status: { $in: ACTIVE_STATUSES }, owner: { $nin: stay } })
     .sort('createdAt').limit(500)
     .select('queryNumber guest owner attribution destinations status pax nights startDate source tags');
   if (!leads.length) return [];
@@ -991,7 +993,8 @@ async function leadsToShareOut() {
   const keep = new Set(logs
     .filter((l) => l.manual || (l.rule && namedRules.has(str(l.rule))))
     .map((l) => str(l.query) + ':' + str(l.assignedTo)));
-  return leads.filter((q) => !keep.has(str(q._id) + ':' + str(q.owner)));
+  // The hand-given / rule-named exception only holds while that admin or manager is still active.
+  return leads.filter((q) => !(activeManagers.has(str(q.owner)) && keep.has(str(q._id) + ':' + str(q.owner))));
 }
 
 /** Moves those leads through the normal rules and limits. Runs inside a tenant context. */

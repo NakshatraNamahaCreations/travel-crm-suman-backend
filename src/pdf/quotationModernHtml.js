@@ -160,6 +160,7 @@ export function quotationModernHtml(q, org = null) {
     ${theme.banner.image ? `<img class="cv-hero" src="${esc(theme.banner.image)}" alt="" onerror="this.remove()">` : '<div class="cv-hero cv-hero-blank"></div>'}
     <div class="cv-veil"></div>
     ${info.logo ? `<img class="cv-logo" src="${esc(info.logo)}" alt="" onerror="this.remove()">` : ''}<div class="cv-logo-word">${esc(info.name)}</div>
+    <div class="cv-bottom">
     <div class="cv-title">
       <h1>${esc(destLine)}</h1>
       ${info.tagline ? `<div class="cv-tag">${esc(info.tagline)}</div>` : ''}
@@ -179,6 +180,7 @@ export function quotationModernHtml(q, org = null) {
         <b>${esc(consultant.name)}</b>
         ${consultant.phone ? `<div class="cv-cp">${esc(consultant.phone)}</div>` : ''}
       </div>` : ''}
+    </div>
     </div>
     <div class="cv-strip">
       ${info.phone ? `<span>&#9742; ${esc(info.phone)}</span>` : ''}
@@ -470,10 +472,14 @@ body{font:13px/1.55 "Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--q-t
 .cv-logo-word{position:absolute;top:40px;left:34px;z-index:3;color:#fff;font-size:24px;font-weight:800;letter-spacing:.04em;text-shadow:0 2px 10px rgba(0,0,0,.4)}
 .cv-logo-word.dark{position:static;color:var(--q-primary);text-shadow:none}
 .cv-logo + .cv-logo-word{display:none}
-.cv-title{position:absolute;left:0;right:0;top:46%;z-index:3;text-align:left;color:#fff;padding:0 34px}
-.cv-title h1{margin:0;font-size:68px;line-height:.98;font-weight:800;letter-spacing:-.01em;text-transform:uppercase;text-shadow:0 4px 22px rgba(0,0,0,.45)}
-.cv-tag{margin-top:14px;display:inline-block;background:rgba(255,255,255,.93);color:var(--q-primary);border-radius:7px;padding:7px 22px;font-size:19px;font-style:italic;font-weight:700}
-.cv-cards{position:absolute;left:34px;right:34px;bottom:84px;z-index:3;display:flex;gap:14px}
+/* The destination name sits in its own solid band just above the cards, not over the middle of
+   the photo: destination banners often carry their own lettering ("JAMMU & KASHMIR") and the
+   two collided. The band reads the same whatever picture is behind it. */
+.cv-bottom{position:absolute;left:34px;right:34px;bottom:84px;z-index:3;display:flex;flex-direction:column;gap:14px}
+.cv-title{text-align:left;color:#fff;background:var(--q-primary);border-left:7px solid var(--q-accent);border-radius:10px;padding:16px 24px 18px;box-shadow:0 6px 22px rgba(0,0,0,.28)}
+.cv-title h1{margin:0;font-size:46px;line-height:1.02;font-weight:800;letter-spacing:.01em;text-transform:uppercase;overflow-wrap:anywhere}
+.cv-tag{margin-top:10px;display:inline-block;background:rgba(255,255,255,.93);color:var(--q-primary);border-radius:7px;padding:5px 18px;font-size:16px;font-style:italic;font-weight:700}
+.cv-cards{display:flex;gap:14px}
 .cv-card{flex:1;background:rgba(255,255,255,.95);border-radius:10px;padding:14px 18px}
 .cv-f{font-size:13px;margin-bottom:3px}
 .cv-f span{color:#5b6475}

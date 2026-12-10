@@ -2,7 +2,6 @@
 // Import this once (in app.js) to make populate() work regardless of route imports.
 export { User, ROLES, PLATFORM_ROLES } from './User.js';
 export { Organization } from './Organization.js';
-export { EditApproval } from './EditApproval.js';
 export { Plan } from './Plan.js';
 export { SubscriptionPayment } from './SubscriptionPayment.js';
 export { OrgProfile } from './OrgProfile.js';
