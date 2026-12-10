@@ -18,7 +18,7 @@ import {
   listRules, createRule, updateRule, removeRule, reorderRules,
   assignmentMeta, simulateAssignment,
   listTeamLoad, updateRepAvailability,
-  assignmentLog, reassignLead, runSweep, shareOutManagerLeads,
+  assignmentLog, reassignLead, runSweep, shareOutManagerLeads, assignmentStatus,
 } from '../controllers/leadAssignment.controller.js';
 
 // Lead Sources & Assignment. Mounted inside the tenant wall, gated on the `leads` module.
@@ -60,6 +60,7 @@ router.get('/ad-spend', listAdSpend);
 router.put('/ad-spend', edit, saveAdSpend);
 
 /* ── Assignment ── */
+router.get('/assignment/status', roleOrCan(MGR, 'leads.edit', 'leads.assign', 'view.lead_assignment'), assignmentStatus);
 router.get('/assignment/settings', roleOrCan(MGR, 'leads.edit', 'leads.assign', 'view.lead_assignment'), getAssignmentSettings);
 router.patch('/assignment/settings', edit, updateAssignmentSettings);
 router.get('/assignment/meta', roleOrCan(MGR, 'leads.edit', 'leads.assign', 'view.lead_assignment'), assignmentMeta);

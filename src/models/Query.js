@@ -107,6 +107,17 @@ const querySchema = new mongoose.Schema(
     currency: { type: String, default: 'INR' },
 
     lostReason: { type: String, trim: true },
+    // Qualified / Not Qualified / Not Answered, marked after the first call (see leadQuality.controller.js).
+    leadQuality: {
+      type: new mongoose.Schema({
+        status: { type: String, enum: ['qualified', 'not_qualified', 'not_answered'] },
+        at: { type: Date },
+        by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        sentToMetaAt: { type: Date },
+        metaError: { type: String, trim: true },
+      }, { _id: false }),
+      default: undefined,
+    },
     reminderOn: { type: Date }, // contact reminder for postponed / rescheduled leads
 
     // Arrival / departure logistics (flight/train details for the trip).

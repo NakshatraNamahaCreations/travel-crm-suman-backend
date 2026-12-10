@@ -132,13 +132,15 @@ export function quotationLuxuryHtml(q, org = null) {
 
   const stayCards = hotels.map((h) => {
     const img = isImg(h.hotel?.imageUrl) ? h.hotel.imageUrl : '';
+    // The second photo sits under the first in the same column.
+    const img2 = isImg(h.hotel?.imageUrl2) ? h.hotel.imageUrl2 : '';
     const n = (h.nights || []).length || 1;
     const checkIn = start && (h.nights || []).length ? addDays(start, Math.min(...h.nights) - 1) : null;
     const notes = [h.roomType, h.mealPlan, h.rooms ? `${h.rooms} room${h.rooms === 1 ? '' : 's'}` : ''].filter(Boolean);
     const starCount = Math.min(Math.max(Number(h.hotel?.stars || h.stars) || 0, 0), 5);
     return `
-    <article class="stay${img ? ' withpic' : ''}">
-      ${img ? `<div class="stay-pic"><img src="${esc(img)}" alt="" onerror="this.closest('.stay').classList.remove('withpic');this.parentElement.remove()"></div>` : ''}
+    <article class="stay${img || img2 ? ' withpic' : ''}">
+      ${img || img2 ? `<div class="stay-pic${img && img2 ? ' two' : ''}">${[img, img2].filter(Boolean).map((src) => `<img src="${esc(src)}" alt="" onerror="this.remove()">`).join('')}</div>` : ''}
       <div class="stay-text">
         <div class="stay-place">${esc(h.city || '')}${checkIn ? ` &middot; from ${fmtShort(checkIn)}` : ''}</div>
         <h3>${esc(h.hotelName || h.hotel?.name || 'Your hotel')}</h3>
@@ -412,6 +414,8 @@ h1, h2, h3, .serif { font-family: 'Cormorant Garamond', Garamond, Georgia, serif
 .stay { break-inside: avoid; page-break-inside: avoid; }
 .stay.withpic { display: grid; grid-template-columns: 62mm 1fr; gap: 8mm; align-items: center; }
 .stay-pic img { width: 100%; height: 44mm; object-fit: cover; display: block; }
+.stay-pic.two img { height: 30mm; }
+.stay-pic.two img + img { margin-top: 2mm; }
 .stay-place { font-size: 7.4pt; letter-spacing: 0.24em; text-transform: uppercase; color: var(--accent); }
 .stay-text h3 { font-size: 16pt; color: var(--brand-dk); margin-top: 2mm; }
 .stay-stars { color: var(--accent); font-size: 9pt; letter-spacing: 3px; margin-top: 1.5mm; }

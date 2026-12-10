@@ -60,6 +60,8 @@ function shape(doc, { withSecrets = false } = {}) {
       webhookOk: !!m.webhookOk,
       webhookError: m.webhookError,
       lastSyncAt: m.lastSyncAt,
+      datasetId: m.datasetId,
+      hasCapiToken: !!m.capiToken,
       // Legacy manual-token connection.
       legacyPage: m.pageName ? { id: m.pageId, name: m.pageName } : undefined,
     };
@@ -79,7 +81,7 @@ function shape(doc, { withSecrets = false } = {}) {
   return out;
 }
 
-const SECRET_SELECT = '+googleKey +meta.appSecret +meta.userToken +meta.pageAccessToken +meta.pages.accessToken';
+const SECRET_SELECT = '+googleKey +meta.capiToken +meta.appSecret +meta.userToken +meta.pageAccessToken +meta.pages.accessToken';
 
 async function load(id, select = SECRET_SELECT) {
   if (!mongoose.isValidObjectId(id)) throw ApiError.notFound('Integration not found');
@@ -117,6 +119,14 @@ function applyMeta(doc, b) {
     doc.meta.appSecret = secret;
   }
   if (typeof m.loginConfigId === 'string') doc.meta.loginConfigId = m.loginConfigId.trim() || undefined;
+  if (typeof m.datasetId === 'string') {
+    const ds = m.datasetId.trim();
+    if (ds && !/^\d{5,25}$/.test(ds)) throw ApiError.badRequest('The Dataset ID is a number — copy it from Events Manager');
+    doc.meta.datasetId = ds || undefined;
+  }
+  // Blank keeps the saved token; clearCapiToken removes it.
+  if (typeof m.capiToken === 'string' && m.capiToken.trim()) doc.meta.capiToken = m.capiToken.trim();
+  if (m.clearCapiToken) doc.meta.capiToken = undefined;
 }
 
 // GET /api/integrations
@@ -258,13 +268,19 @@ export const listIntegrationLeads = asyncHandler(async (req, res) => {
     const rx = new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     filter.$or = [{ 'guest.name': rx }, { 'guest.email': rx }, { 'guest.phones.number': rx }];
   }
+  // Quality counts are for the whole integration (before the quality filter), for the tabs.
+  const qRows = await Query.aggregate([{ $match: { ...filter } }, { $group: { _id: '$leadQuality.status', n: { $sum: 1 } } }]);
+  const qualityCounts = Object.fromEntries(qRows.map((r) => [r._id || 'none', r.n]));
+  const qf = String(req.query.quality || '');
+  if (qf === 'none') filter['leadQuality.status'] = { $exists: false };
+  else if (['qualified', 'not_qualified', 'not_answered'].includes(qf)) filter['leadQuality.status'] = qf;
   const total = await Query.countDocuments(filter);
   const meta = paginate(req.query, total);
   const rows = await Query.find(filter)
     .sort('-createdAt')
     .skip(meta.skip)
     .limit(meta.limit)
-    .select('queryNumber guest status owner source destinations startDate nights pax comments attribution createdAt')
+    .select('queryNumber guest status owner source destinations startDate nights pax comments attribution leadQuality createdAt')
     .populate('owner', 'name')
     .populate('source', 'name')
     .populate('destinations', 'name')
@@ -295,9 +311,10 @@ export const listIntegrationLeads = asyncHandler(async (req, res) => {
       adName: raw._adName || touch.content,
       answers: raw._answers || [],
       externalId: raw._externalId,
+      leadQuality: q.leadQuality || null,
     };
   });
-  return ok(res, items, { page: meta.page, limit: meta.limit, total, totalPages: meta.totalPages });
+  return ok(res, items, { page: meta.page, limit: meta.limit, total, totalPages: meta.totalPages, qualityCounts });
 });
 
 /* ── Meta ─────────────────────────────────────────────────────────────────── */

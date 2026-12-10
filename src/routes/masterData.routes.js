@@ -6,11 +6,11 @@ import { crudFactory } from '../utils/crudFactory.js';
 import { makeCrudRouter } from './_crudRouter.js';
 
 // Sales reps may create destinations and query sources on the fly from the query form.
-const openWrite = { perm: 'masterdata' };
+const openWrite = { perm: 'masterdata', createAlso: ['trips.create'] };
 
 export const destinationRoutes = makeCrudRouter(
   crudFactory(Destination, { searchFields: ['name', 'country', 'region'], filterFields: ['region'], sort: 'name', beforeWrite: (body) => cleanDestinationBody(body) }),
-  { perm: 'masterdata' }
+  { perm: 'masterdata', createAlso: ['trips.create', 'hotels.create', 'transport.create', 'activities.create'] }
 );
 
 export const querySourceRoutes = makeCrudRouter(crudFactory(QuerySource), openWrite);

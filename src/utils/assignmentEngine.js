@@ -255,11 +255,16 @@ export function decideAssignment({
   }
 
   const ordered = [...rules].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  const matched = ordered.find((r) => r.isActive !== false && matchRule(lead, r));
-  if (!matched) {
-    reasons.push('No rule matched this lead and there is no catch-all rule.');
-    return out({ unassignedReason: 'no_rule' });
-  }
+  // No rule (or none matching) still means the lead goes somewhere: the whole sales team, by the
+  // company's default method. A company that never set up rules otherwise got no leads at all.
+  const matched = ordered.find((r) => r.isActive !== false && matchRule(lead, r)) || {
+    label: 'the whole sales team (no rule matched)',
+    targetLabel: 'the sales team',
+    targetType: 'any',
+    method: settings.defaultMethod || 'least_busy',
+    order: 'default',
+    conditions: [],
+  };
 
   const conds = matched.conditions || [];
   reasons.push(conds.length

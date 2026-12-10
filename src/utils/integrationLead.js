@@ -6,6 +6,7 @@ import { Integration } from '../models/Integration.js';
 import { LEAD_CHANNEL_KEYS, channelMeta } from '../config/leadChannels.js';
 import { assignLead } from '../controllers/leadAssignment.controller.js';
 import { logActivity } from '../controllers/activity.controller.js';
+import { withLeadLock } from './leadLock.js';
 
 // Turns one lead from a platform integration (Google Ads, Meta, custom API) into a Query.
 // MUST run inside runWithTenant(integration.organization) — every model call below relies on
@@ -47,6 +48,17 @@ export function splitPhone(raw) {
  * @returns {Promise<{ kind: 'lead'|'duplicate', query }>}
  */
 export async function createIntegrationLead(integration, lead) {
+  // One copy of a person at a time: a second copy waits, then finds the first and merges.
+  const phone = splitPhone(lead.phone);
+  const keys = [
+    lead.externalId && `x:${integration._id}:${clip(lead.externalId, 120)}`,
+    phone && `p:${phone.number}`,
+    lead.email && `e:${clip(lead.email, 160).toLowerCase()}`,
+  ];
+  return withLeadLock(String(integration.organization), keys, () => createIntegrationLeadNow(integration, lead));
+}
+
+async function createIntegrationLeadNow(integration, lead) {
   const phone = splitPhone(lead.phone);
   const email = clip(lead.email, 160).toLowerCase();
   const name = clip(lead.name, 120) || (email ? email.split('@')[0] : '') || 'Guest';

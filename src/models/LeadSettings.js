@@ -54,7 +54,8 @@ const leadSettingsSchema = new mongoose.Schema(
     },
 
     assignment: {
-      autoAssign: { type: Boolean, default: false },
+      // On for new companies: leads should reach the sales team without anyone finding a switch.
+      autoAssign: { type: Boolean, default: true },
       defaultMethod: { type: String, enum: ['round_robin', 'least_busy', 'direct', 'top_closer'], default: 'least_busy' },
       hours: {
         start: { type: String, default: '09:00' },

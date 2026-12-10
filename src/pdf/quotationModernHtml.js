@@ -235,7 +235,8 @@ export function quotationModernHtml(q, org = null) {
       && (a.nights || []).join() === (h.nights || []).join());
     const options = [h, ...alts];
     const checkIn = start && (h.nights || [])[0] ? fmtOrdDay(addDays(start, (h.nights[0] - 1))) : '';
-    const photo = h.hotel?.imageUrl || '';
+    // A hotel can carry two photos (e.g. outside + room); both are shown, stacked.
+    const photos = [h.hotel?.imageUrl, h.hotel?.imageUrl2].filter(Boolean);
     return `
     <div class="hcard">
       <div class="hmain">
@@ -252,7 +253,7 @@ export function quotationModernHtml(q, org = null) {
           ${h.roomType ? `<div><div class="fk">ROOM TYPE</div><div class="fv">${esc(h.roomType)}</div></div>` : ''}
         </div>
       </div>
-      ${photo ? `<figure class="hpic"><img src="${esc(photo)}" alt="" onerror="this.closest('figure').remove()"><figcaption>${esc(h.city || '')}</figcaption></figure>` : ''}
+      ${photos.length ? `<figure class="hpic${photos.length > 1 ? ' two' : ''}">${photos.map((src) => `<img src="${esc(src)}" alt="" onerror="this.remove()">`).join('')}<figcaption>${esc(h.city || '')}</figcaption></figure>` : ''}
     </div>`;
   }).join('');
 
@@ -528,7 +529,9 @@ h3{margin:0 0 5px;color:var(--q-primary);font-size:14.5px}
 .hmeta{display:flex;gap:30px;flex-wrap:wrap;margin-top:9px}
 .hpax{color:#8a93a4;font-size:11.5px}
 .hpic{margin:0;width:210px;flex-shrink:0}
-.hpic img{width:100%;height:126px;object-fit:cover;border:1px solid #e3e8f0;border-radius:6px}
+.hpic img{width:100%;height:126px;object-fit:cover;border:1px solid #e3e8f0;border-radius:6px;display:block}
+.hpic.two img{height:92px}
+.hpic.two img + img{margin-top:6px}
 .hpic figcaption{text-align:center;color:#8a93a4;font-size:11px;margin-top:3px}
 
 /* tables */

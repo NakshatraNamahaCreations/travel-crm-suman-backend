@@ -80,6 +80,9 @@ const integrationSchema = new mongoose.Schema(
       pageId: { type: String, trim: true },
       pageName: { type: String, trim: true },
       lastSyncAt: { type: Date },
+      // Conversions API for CRM: where lead quality marks are sent back to Meta.
+      datasetId: { type: String, trim: true },
+      capiToken: { type: String, trim: true, select: false },
     },
 
     // Google Sheet / Drive file: a link the company shares ("Anyone with the link can view").

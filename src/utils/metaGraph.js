@@ -123,3 +123,28 @@ export async function listFormLeads(formId, token, since, max = 200) {
   }
   return leads.slice(0, max);
 }
+
+/**
+ * Conversions API for CRM: tells Meta what became of a lead-form lead ("Qualified",
+ * "Not Qualified", "Not Answered"), so the ads learn which people are worth reaching.
+ * datasetId: the Dataset (Pixel) id from Events Manager; token: the Conversions API access
+ * token generated there. The lead id is sent as a bare number, as Meta expects (it can be
+ * longer than a JavaScript number holds, so the JSON is written by hand).
+ */
+export async function sendLeadStage({ datasetId, token, leadId, stage, at = new Date() }) {
+  if (!/^\d{5,25}$/.test(String(datasetId || ''))) throw new Error('Meta: the Dataset ID is not set');
+  if (!/^\d{5,25}$/.test(String(leadId || ''))) throw new Error('Meta: this lead has no Meta lead id');
+  if (!token) throw new Error('Meta: the Conversions API token is not set');
+  const body = `{"access_token":${JSON.stringify(token)},"data":[{"event_name":${JSON.stringify(stage)},`
+    + `"event_time":${Math.floor(at.getTime() / 1000)},"action_source":"system_generated",`
+    + `"user_data":{"lead_id":${leadId}},"custom_data":{"event_source":"crm","lead_event_source":"Travel CRM"}}]}`;
+  const res = await fetch(`${GRAPH}/${encodeURIComponent(datasetId)}/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    signal: AbortSignal.timeout(20000),
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok || out.error) throw metaError(out, res.status);
+  return out;
+}

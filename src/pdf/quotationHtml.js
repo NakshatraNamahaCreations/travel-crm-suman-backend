@@ -314,7 +314,7 @@ export function quotationHtml(q, org = null) {
         const master = o.hotel && typeof o.hotel === 'object' ? o.hotel : {};
         return `${i ? '<div style="margin:2px 0;color:#6b7684;font-weight:800">/</div>' : ''}
           <div class="hname-row">
-            ${master.imageUrl ? `<img class="hthumb2" src="${esc(master.imageUrl)}" alt=""/>` : ''}
+            ${[master.imageUrl, master.imageUrl2].filter(Boolean).map((src) => `<img class="hthumb2" src="${esc(src)}" alt=""/>`).join('')}
             <div><div class="hname">${esc(o.hotelName)}</div>${starRow(master.stars)}</div>
           </div>`;
       }).join('');

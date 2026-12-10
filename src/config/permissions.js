@@ -70,8 +70,8 @@ export const PAGE_SECTIONS = [
     { id: 'transactions', label: 'Transactions', roles: ['accounts'], via: ['accounting.create', 'accounting.edit', 'accounting.delete'] },
   ] },
   { key: 'services', label: 'Services', modules: ['hotels', 'transport', 'activities'], pages: [
-    { id: 'hotels', label: 'Hotels', roles: ['operations'], via: ['hotels.create', 'hotels.edit', 'hotels.delete'] },
-    { id: 'hotel_prices', label: 'Hotel Prices', roles: ['operations'], via: ['hotels.create', 'hotels.edit', 'hotels.delete'] },
+    { id: 'hotels', label: 'Hotels', roles: ['operations', 'sales'], via: ['hotels.create', 'hotels.edit', 'hotels.delete'] },
+    { id: 'hotel_prices', label: 'Hotel Prices', roles: ['operations', 'sales'], via: ['hotels.create', 'hotels.edit', 'hotels.delete'] },
     { id: 'transport', label: 'Transport', roles: ['operations'], via: ['transport.create', 'transport.edit', 'transport.delete'] },
     { id: 'transport_prices', label: 'Transport Prices', roles: ['operations'], via: ['transport.create', 'transport.edit', 'transport.delete'] },
     { id: 'activities', label: 'Travel Activities', roles: ['operations'], via: ['activities.create', 'activities.edit', 'activities.delete'] },
@@ -114,7 +114,8 @@ const BASE = [
   'quotes.create', 'quotes.edit',
 ];
 const ROLE_ACTIONS = {
-  sales: [...BASE],
+  // Sales add the hotels they quote; editing and deleting stay with operations.
+  sales: [...BASE, 'hotels.create'],
   operations: [
     ...BASE,
     'hotels.create', 'hotels.edit', 'hotels.delete',

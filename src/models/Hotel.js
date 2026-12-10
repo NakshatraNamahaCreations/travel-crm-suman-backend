@@ -77,6 +77,7 @@ const hotelSchema = new mongoose.Schema(
     destinations: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Destination' }],
     address: { type: String, trim: true },
     imageUrl: { type: String },
+    imageUrl2: { type: String }, // second photo (room, pool, view…), shown beside the first
     detailsLink: { type: String, trim: true },
     notes: { type: String, trim: true },
 

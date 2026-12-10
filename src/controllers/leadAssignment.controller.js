@@ -971,6 +971,21 @@ export const shareOutManagerLeads = asyncHandler(async (req, res) => {
   return ok(res, await shareOutManagerLeadsNow({ actor: req.user._id, dryRun: !!req.body?.dryRun, settings: cfg }));
 });
 
+/**
+ * GET /leads/assignment/status — for the banner on the Trips page: is automatic assignment on,
+ * and how many open leads have no working owner (none, deleted or disabled). Those show "—"
+ * as Sales Person.
+ */
+export const assignmentStatus = asyncHandler(async (req, res) => {
+  const cfg = await LeadSettings.getFor();
+  const active = await User.find({ isActive: { $ne: false } }).select('_id').lean();
+  const unassigned = await Query.countDocuments({
+    status: { $in: ACTIVE_STATUSES },
+    owner: { $nin: active.map((u) => u._id) },
+  });
+  return ok(res, { autoAssign: !!cfg.assignment?.autoAssign, unassigned });
+});
+
 /** The open leads admins / managers hold that the sales team should have instead. */
 async function leadsToShareOut() {
   // Open leads stay with active staff who work them. Everything else is shared out: leads held

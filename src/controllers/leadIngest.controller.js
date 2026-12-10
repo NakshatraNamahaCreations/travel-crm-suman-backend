@@ -6,6 +6,7 @@ import { Destination } from '../models/Destination.js';
 import { TrackingLink } from '../models/TrackingLink.js';
 import { OrgProfile } from '../models/OrgProfile.js';
 import { runWithTenant } from '../tenant/context.js';
+import { withLeadLock } from '../utils/leadLock.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created } from '../utils/apiResponse.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -200,6 +201,8 @@ export const submitLead = asyncHandler(async (req, res) => {
       raw: Object.fromEntries(Object.entries(b).slice(0, 80).map(([k, v]) => [k, clip(v, 500)])),
     });
 
+    // Locked per phone so a double-clicked Submit cannot make two leads (see utils/leadLock.js).
+    return withLeadLock(String(settings.organization), [`p:${phone.number}`], async () => {
     // Duplicate guard: the same phone enquiring twice in a short window is one person, and a
     // second query would also mean a second acknowledgement message to them.
     const dupDays = settings.assignment?.fairness?.mergeDuplicateDays ?? 30;
@@ -263,6 +266,7 @@ export const submitLead = asyncHandler(async (req, res) => {
       // The assignee's name is deliberately NOT returned: this response goes to a public
       // browser, and who works a lead is internal.
       channel: attribution.channel,
+    });
     });
   });
 });

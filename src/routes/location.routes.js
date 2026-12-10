@@ -3,7 +3,8 @@ import { State } from '../models/State.js';
 import { crudFactory } from '../utils/crudFactory.js';
 import { makeCrudRouter } from './_crudRouter.js';
 
-const W = { perm: 'masterdata' };
+// Anyone adding a hotel, transport or activity may add the city / state they type in its form.
+const W = { perm: 'masterdata', createAlso: ['hotels.create', 'transport.create', 'activities.create'] };
 const stampCreator = (req) => ({ createdBy: req.user._id });
 
 export const stateRoutes = makeCrudRouter(

@@ -15,6 +15,7 @@ import {
   nextReference,
 } from '../controllers/query.controller.js';
 import { protect, can } from '../middleware/auth.js';
+import { setLeadQuality } from '../controllers/leadQuality.controller.js';
 import { retenant } from '../tenant/middleware.js';
 import { validate } from '../middleware/validate.js';
 import { createQuerySchema, updateQuerySchema } from '../validators/query.validator.js';
@@ -35,6 +36,7 @@ router.get('/:id', getQuery);
 router.post('/', can('trips.create'), validate(createQuerySchema), createQuery);
 router.put('/:id', can('trips.edit'), validate(updateQuerySchema), updateQuery);
 router.patch('/:id/status', updateStatus);
+router.patch('/:id/quality', setLeadQuality);
 router.post('/:id/whatsapp-template', sendQueryWhatsAppTemplate);
 router.delete('/:id', can('trips.delete'), deleteQuery);
 

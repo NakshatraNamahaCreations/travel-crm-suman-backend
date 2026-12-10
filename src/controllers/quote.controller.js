@@ -369,7 +369,7 @@ async function notifyGuestOfQuoteStatus(quote, status, userId) {
 const DOCUMENT_POPULATE = [
   ...POPULATE,
   { path: 'query', select: 'queryNumber referenceId guest destinations nights startDate pax', populate: { path: 'destinations', select: 'name policies' } },
-  { path: 'packages.hotels.hotel', select: 'name imageUrl detailsLink address notes stars' },
+  { path: 'packages.hotels.hotel', select: 'name imageUrl imageUrl2 detailsLink address notes stars' },
   { path: 'packages.transports.service', select: 'startCity endCity imageUrl items.name items.description items.imageUrl' },
   // ticketTypes.imageUrl matters: each ferry operator/class carries its own
   // boat photo, which the itinerary prefers over the activity-level image.
