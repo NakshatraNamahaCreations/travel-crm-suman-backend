@@ -118,8 +118,20 @@ export function describeCondition(cond, labels = {}) {
   return [f?.label || cond.field, o?.label || cond.op, value].filter(Boolean).join(' ');
 }
 
-/** Minutes since midnight, in whatever zone the caller already shifted `now` into. */
-const minutesOfDay = (d) => d.getHours() * 60 + d.getMinutes();
+// Office hours are written in the office's own time. The server clock is UTC, so reading
+// getHours() there put "09:00–20:00" at 14:30–01:30 India time and held every morning lead.
+export const OFFICE_TZ = process.env.LEAD_TIMEZONE || 'Asia/Kolkata';
+
+/** Minutes since midnight in the office's time zone. */
+function minutesOfDay(d, tz = OFFICE_TZ) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
+    const h = Number(parts.find((p) => p.type === 'hour')?.value) % 24;
+    const m = Number(parts.find((p) => p.type === 'minute')?.value);
+    if (Number.isFinite(h) && Number.isFinite(m)) return h * 60 + m;
+  } catch { /* unknown zone: fall back to the server clock */ }
+  return d.getHours() * 60 + d.getMinutes();
+}
 
 function parseHhMm(v, fallback) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(str(v));

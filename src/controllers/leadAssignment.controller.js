@@ -973,8 +973,12 @@ export const shareOutManagerLeads = asyncHandler(async (req, res) => {
 /** The open leads admins / managers hold that the sales team should have instead. */
 async function leadsToShareOut() {
   const managers = await User.find({ role: { $in: MANAGING_ROLES } }).select('_id').lean();
-  if (!managers.length) return [];
-  const leads = await Query.find({ owner: { $in: managers.map((m) => m._id) }, status: { $in: ACTIVE_STATUSES } })
+  // Also leads with no owner at all: one that arrived while nobody could take it is retried
+  // here until someone can, instead of waiting forever.
+  const leads = await Query.find({
+    status: { $in: ACTIVE_STATUSES },
+    $or: [{ owner: { $in: managers.map((m) => m._id) } }, { owner: null }],
+  })
     .sort('createdAt').limit(500)
     .select('queryNumber guest owner attribution destinations status pax nights startDate source tags');
   if (!leads.length) return [];
