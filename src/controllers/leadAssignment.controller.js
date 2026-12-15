@@ -794,8 +794,6 @@ export const listTeamLoad = asyncHandler(async (req, res) => {
   return ok(res, reps.filter(onFloor).map((r) => {
     const blocked = r.acceptsLeads === false ? 'is switched off for new leads'
       : r.awayUntil ? (r.awayReason ? 'is away (' + r.awayReason + ')' : 'is away')
-        : !afterHours && r.nightShift ? 'is on the night shift'
-          : afterHours && !r.nightShift ? 'does not work after hours'
             : r.capacity > 0 && r.openLeads >= r.capacity ? 'has reached the daily limit (' + r.openLeads + ' of ' + r.capacity + ')'
               : null;
     return {

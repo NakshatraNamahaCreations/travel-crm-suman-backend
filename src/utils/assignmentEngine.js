@@ -159,10 +159,8 @@ function availability(rep, { afterHours }) {
   if (rep.awayUntil && new Date(rep.awayUntil).getTime() > Date.now()) {
     return rep.awayReason ? 'is away (' + rep.awayReason + ')' : 'is away';
   }
-  // A night-shift rep is held back during office hours so the day team keeps its turn order,
-  // and is the only pool considered once the office has closed.
-  if (!afterHours && rep.nightShift) return 'is on the night shift';
-  if (afterHours && !rep.nightShift) return 'does not work after hours';
+  // Night shifts and office hours no longer hold anyone back: every lead is handed out the
+  // moment it arrives, day or night, to whoever is switched on and under their limit.
   const cap = Number(rep.capacity) || 0;
   if (cap > 0 && (Number(rep.openLeads) || 0) >= cap) {
     return 'has reached the daily limit (' + rep.openLeads + ' of ' + cap + ')';
@@ -227,18 +225,8 @@ export function decideAssignment({
     return out({ unassignedReason: 'auto_off' });
   }
 
-  const afterHours = isAfterHours(now, settings.hours);
-  const afterHoursMode = settings.afterHours?.mode || 'night_shift';
-  if (afterHours) {
-    if (afterHoursMode === 'hold') {
-      reasons.push('Arrived outside office hours; held for assignment when the office opens.');
-      return out({ unassignedReason: 'held_after_hours' });
-    }
-    reasons.push('Arrived outside office hours (' + (settings.hours?.start || '09:00') + '–' + (settings.hours?.end || '20:00') + ').');
-  }
-  // 'assign_now' treats an after-hours lead as an ordinary one, so the day team keeps it and
-  // calls in the morning rather than it sitting with nobody.
-  const nightPool = afterHours && afterHoursMode === 'night_shift';
+  // Leads are assigned straight away at any hour: no holding until morning, no night roster.
+  const nightPool = false;
 
   // A guest who has enquired before goes back to the person who already knows them, ahead of
   // any rule: continuity is worth more than an even spread.
