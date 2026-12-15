@@ -17,6 +17,7 @@ const ROLE_LABELS = {
   sales: 'Sales',
   operations: 'Operations',
   accounts: 'Accounts & Finance',
+  marketing: 'Marketing',
 };
 export const roleLabel = (role) => ROLE_LABELS[role] || role || 'Staff';
 

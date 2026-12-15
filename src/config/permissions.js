@@ -40,19 +40,22 @@ export const ACTION_LABELS = {
 // (admins and managers always see everything). `via` lists action keys that also open it for a
 // person given one of them by hand before page ticks existed, so nobody loses a page they had.
 const STAFF = ['sales', 'operations', 'accounts'];
+// Marketing runs the lead side: sources, campaigns, tracking, integrations.
+const MKT = ['marketing'];
+const STAFF_MKT = [...STAFF, ...MKT];
 export const PAGE_SECTIONS = [
   { key: 'trips', label: 'Trips', modules: ['trips', 'quotes', 'imports'], pages: [
-    { id: 'trips', label: 'Trips', roles: STAFF },
-    { id: 'sales_reports', label: 'Sales Reports', roles: STAFF },
+    { id: 'trips', label: 'Trips', roles: STAFF_MKT },
+    { id: 'sales_reports', label: 'Sales Reports', roles: STAFF_MKT },
     { id: 'trip_plan_requests', label: 'Trip Plan Requests', roles: STAFF },
   ] },
   { key: 'leads', label: 'Leads', modules: ['leads'], pages: [
-    { id: 'lead_sources', label: 'Lead Sources', roles: STAFF },
-    { id: 'lead_assignment', label: 'Auto Assignment', via: ['leads.edit', 'leads.assign'] },
-    { id: 'lead_integrations', label: 'Integrations', via: ['leads.edit'] },
-    { id: 'tracking_links', label: 'Tracking Links', roles: STAFF },
-    { id: 'utm_capture', label: 'UTM Capture', via: ['leads.edit'] },
-    { id: 'lead_setup', label: 'Setup', via: ['leads.edit'] },
+    { id: 'lead_sources', label: 'Lead Sources', roles: STAFF_MKT },
+    { id: 'lead_assignment', label: 'Auto Assignment', roles: MKT, via: ['leads.edit', 'leads.assign'] },
+    { id: 'lead_integrations', label: 'Integrations', roles: MKT, via: ['leads.edit'] },
+    { id: 'tracking_links', label: 'Tracking Links', roles: STAFF_MKT },
+    { id: 'utm_capture', label: 'UTM Capture', roles: MKT, via: ['leads.edit'] },
+    { id: 'lead_setup', label: 'Setup', roles: MKT, via: ['leads.edit'] },
   ] },
   { key: 'bookings', label: 'Bookings', modules: ['bookings'], pages: [
     { id: 'bookings', label: 'All Bookings', roles: STAFF },
@@ -79,7 +82,7 @@ export const PAGE_SECTIONS = [
   ] },
   { key: 'whatsapp', label: 'WhatsApp', modules: ['whatsapp'], pages: [
     { id: 'whatsapp_connection', label: 'Connection', via: ['whatsapp.create', 'whatsapp.edit', 'whatsapp.delete'] },
-    { id: 'whatsapp_templates', label: 'Message Templates', via: ['whatsapp.create', 'whatsapp.edit', 'whatsapp.delete'] },
+    { id: 'whatsapp_templates', label: 'Message Templates', roles: MKT, via: ['whatsapp.create', 'whatsapp.edit', 'whatsapp.delete'] },
   ] },
   { key: 'settings', label: 'Settings', modules: ['users', 'settings', 'teams', 'masterdata'], pages: [
     { id: 'users', label: 'Users & Roles', via: ['users.create', 'users.edit', 'users.delete'] },
@@ -123,6 +126,14 @@ const ROLE_ACTIONS = {
     'activities.create', 'activities.edit', 'activities.delete',
     'masterdata.create', 'masterdata.edit',
     'imports.create',
+  ],
+  // Marketing adds and edits leads, imports lead sheets, and manages lead sources, tracking,
+  // integrations and message templates. Reassigning leads stays with managers unless ticked.
+  marketing: [
+    'trips.create', 'trips.edit',
+    'imports.create',
+    'leads.edit',
+    'whatsapp.create', 'whatsapp.edit',
   ],
   accounts: [
     ...BASE,
