@@ -148,6 +148,12 @@ const orgProfileSchema = new mongoose.Schema(
       },
       // Document font (QUOTATION_FONTS key); unset or 'default' keeps the layout's own.
       font: { type: String, trim: true },
+      // "Advance to confirm booking" line under the price. Off unless switched on, because a
+      // fixed percentage that does not match the company's payment terms misleads the guest.
+      advance: {
+        show: { type: Boolean, default: false },
+        percent: { type: Number, min: 1, max: 100, default: 50 },
+      },
       // 'pages': each part starts a new page (the layouts' own behaviour). 'compact': parts
       // run on, for fewer pages.
       flow: { type: String, enum: ['pages', 'compact', '', null] },

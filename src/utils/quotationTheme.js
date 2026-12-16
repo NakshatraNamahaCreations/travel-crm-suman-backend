@@ -252,7 +252,16 @@ export function resolveQuotationTheme(org, trip) {
     banner: pickBanner(org, trip),
     terms: resolveTerms(org, { destinations: trip?.destinations }),
     bookingTerms: resolveBookingTerms(org),
+    advance: resolveAdvance(org),
   };
+}
+
+/** The "advance to confirm booking" line: printed only when the company switched it on
+ *  (Quotation Template page), at the percentage it set there. */
+export function resolveAdvance(org) {
+  const a = org?.quotation?.advance;
+  const pct = Number(a?.percent);
+  return { show: a?.show === true, percent: pct >= 1 && pct <= 100 ? pct : 50 };
 }
 
 /**

@@ -89,6 +89,13 @@ function cleanQuotation(input) {
   if (input.tagline !== undefined) out.tagline = String(input.tagline || '').trim().slice(0, 120) || undefined;
   if (input.watermark !== undefined) out.watermark = String(input.watermark ?? '').trim().slice(0, 60);
   if (input.watermarkOff !== undefined) out.watermarkOff = !!input.watermarkOff;
+  if (input.advance !== undefined) {
+    const pct = Math.round(Number(input.advance?.percent));
+    if (input.advance?.percent !== undefined && !(pct >= 1 && pct <= 100)) {
+      throw ApiError.badRequest('Advance must be between 1% and 100%');
+    }
+    out.advance = { show: !!input.advance?.show, percent: pct >= 1 && pct <= 100 ? pct : 50 };
+  }
   if (input.whyUs !== undefined) {
     if (!Array.isArray(input.whyUs)) throw ApiError.badRequest('Why-us points must be a list');
     out.whyUs = input.whyUs

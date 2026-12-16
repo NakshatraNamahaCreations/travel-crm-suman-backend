@@ -148,7 +148,7 @@ export function quotationModernHtml(q, org = null) {
 
   const total = q.pricing?.total || 0;
   const perPerson = pax ? Math.round(total / pax) : 0;
-  const advancePct = 10;
+  const advancePct = theme.advance.percent;
   const advance = Math.round((total * advancePct) / 100);
 
   /* ----------------------------- 1. cover page ---------------------------- */
@@ -223,7 +223,7 @@ export function quotationModernHtml(q, org = null) {
         <td><span class="big">${num(total)} /-</span>${pax ? `<small>${pax} ${pax === 1 ? 'person' : 'persons'} &times; ${num(perPerson)}</small>` : ''}</td>
       </tr></tbody>
     </table>
-    ${total ? `<div class="advance"><b>Advance to confirm booking:</b> ${advancePct}% of total package cost = <b>${inr(advance)}</b></div>` : ''}
+    ${total && theme.advance.show ? `<div class="advance"><b>Advance to confirm booking:</b> ${advancePct}% of total package cost = <b>${inr(advance)}</b></div>` : ''}
     ${theme.bookingTerms ? `<div class="bookterms"><b>Booking terms:</b> ${esc(theme.bookingTerms)}</div>` : ''}`;
 
   /* ----------------------------- 3. hotels -------------------------------- */

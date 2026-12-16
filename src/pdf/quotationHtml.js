@@ -1359,10 +1359,10 @@ export function quotationHtml(q, org = null) {
     </table>
   </div>`}
 
-  <div class="confirm">
-    <div class="lab">Total Payable Amount to Confirm Booking:</div>
-    <div class="amt">${inr(advance)}</div>
-  </div>
+  ${theme.advance.show && p.total ? `<div class="confirm">
+    <div class="lab">Advance to Confirm Booking (${theme.advance.percent}%):</div>
+    <div class="amt">${inr(Math.round((p.total * theme.advance.percent) / 100))}</div>
+  </div>` : ''}
 
   <div class="notebox">
     <div>Costing here is for your reference; the GST invoice is provided after tour completion. Misc Cost covers CNB, water sports or any additional requested service.</div>
