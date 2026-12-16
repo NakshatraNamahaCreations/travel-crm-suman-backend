@@ -118,7 +118,6 @@ export function quotationPremiumHtml(q, org = null) {
 
     <div class="cover-mid">
       <div class="cover-kicker">A journey designed for you</div>
-      ${destLine ? `<h1 class="cover-title">${esc(destLine)}</h1>` : ''}
       ${cfg.tagline ? `<div class="cover-tag">${esc(cfg.tagline)}</div>` : ''}
     </div>
 

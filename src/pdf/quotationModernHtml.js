@@ -161,10 +161,7 @@ export function quotationModernHtml(q, org = null) {
     <div class="cv-veil"></div>
     ${info.logo ? `<img class="cv-logo" src="${esc(info.logo)}" alt="" onerror="this.remove()">` : ''}<div class="cv-logo-word">${esc(info.name)}</div>
     <div class="cv-bottom">
-    <div class="cv-title">
-      <h1>${esc(destLine)}</h1>
-      ${info.tagline ? `<div class="cv-tag">${esc(info.tagline)}</div>` : ''}
-    </div>
+    ${info.tagline ? `<div><div class="cv-tag" style="margin-top:0">${esc(info.tagline)}</div></div>` : ''}
     <div class="cv-cards">
       <div class="cv-card">
         ${coverFacts.filter(([, v]) => v).map(([k, v]) => `<div class="cv-f"><span>${esc(k)}:</span> <b>${esc(v)}</b></div>`).join('')}

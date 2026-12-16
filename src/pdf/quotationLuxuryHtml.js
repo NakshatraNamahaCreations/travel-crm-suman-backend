@@ -92,7 +92,6 @@ export function quotationLuxuryHtml(q, org = null) {
 
     <div class="cv-mid">
       <div class="cv-rule"></div>
-      ${destLine ? `<h1>${esc(destLine)}</h1>` : ''}
       ${cfg.tagline ? `<p class="cv-sub">${esc(cfg.tagline)}</p>` : ''}
       <div class="cv-rule"></div>
       ${nights ? `<p class="cv-meta">${nights} ${nights === 1 ? 'night' : 'nights'} &middot; ${nights + 1} days${pax ? ` &middot; ${pax} travell${pax === 1 ? 'er' : 'ers'}` : ''}</p>` : ''}
