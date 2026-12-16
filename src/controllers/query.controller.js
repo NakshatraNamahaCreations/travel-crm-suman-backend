@@ -5,7 +5,7 @@ import { Comment } from '../models/Comment.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created, paginate } from '../utils/apiResponse.js';
-import { QUERY_STATUSES, QUERY_STATUS_VALUES } from '../constants/queryStatus.js';
+import { QUERY_STATUSES, QUERY_STATUS_VALUES, DEAD_REASONS, DEAD_REASON_VALUES } from '../constants/queryStatus.js';
 import { Quote } from '../models/Quote.js';
 import { User } from '../models/User.js';
 import { logActivity } from './activity.controller.js';
@@ -445,7 +445,8 @@ const BEFORE_CONVERT = ['new_query', 'in_progress'];
 const AFTER_CONVERT = ['converted', 'on_trip'];
 
 export const updateStatus = asyncHandler(async (req, res) => {
-  const { status, lostReason, reminderOn } = req.body;
+  const { status, lostReason, reminderOn, deadReason } = req.body;
+  const note = String(req.body.comment || '').trim();
   if (!QUERY_STATUS_VALUES.includes(status)) {
     throw ApiError.badRequest(`Unknown status: ${status}`);
   }
@@ -460,14 +461,38 @@ export const updateStatus = asyncHandler(async (req, res) => {
     throw ApiError.badRequest('A trip can only be cancelled after it is converted.');
   }
 
+  // Dead Leads: in and out only with a written comment, so the notes show later why a lead was
+  // given up on (or brought back) and by whom.
+  const toDead = status === 'dead' && current.status !== 'dead';
+  const fromDead = current.status === 'dead' && status !== 'dead';
+  if (toDead) {
+    if (!BEFORE_CONVERT.includes(current.status)) {
+      throw ApiError.badRequest('Only a New Query or In Progress lead can be moved to Dead Leads.');
+    }
+    if (!DEAD_REASON_VALUES.includes(deadReason)) {
+      throw ApiError.badRequest('Choose why: Not Answered or Not Interested.');
+    }
+  }
+  if ((toDead || fromDead) && note.length < 3) {
+    throw ApiError.badRequest('A comment is required to move this lead.');
+  }
+
   const update = { status };
   if (['canceled', 'dropped'].includes(status) && lostReason) update.lostReason = lostReason;
   if (reminderOn !== undefined) update.reminderOn = reminderOn || undefined;
+  if (toDead) Object.assign(update, { deadReason, deadAt: new Date(), deadBy: req.user._id });
+  if (fromDead) update.$unset = { deadReason: 1, deadAt: 1, deadBy: 1 };
   const item = await Query.findByIdAndUpdate(req.params.id, update, { new: true }).populate(
     POPULATE
   );
   if (current.status !== status) {
     await logActivity(item._id, req.user._id, `updated stage from ${LABEL[current.status] || current.status} to ${LABEL[status] || status}`, 'stage');
+  }
+  if (toDead || fromDead) {
+    const head = toDead
+      ? `Moved to Dead Leads (${DEAD_REASONS.find((r) => r.value === deadReason)?.label})`
+      : `Moved back from Dead Leads to ${LABEL[status] || status}`;
+    await Comment.create({ query: item._id, body: `${head}: ${note}`, createdBy: req.user._id });
   }
   return ok(res, item);
 });

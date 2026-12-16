@@ -23,7 +23,7 @@ import { ACTIVE_STATUSES } from '../constants/queryStatus.js';
 const AGG = { skipTenant: true };
 
 const WON_STATUSES = ['converted', 'on_trip', 'past'];
-const LOST_STATUSES = ['canceled', 'dropped'];
+const LOST_STATUSES = ['canceled', 'dropped', 'dead'];
 
 const key = (v) => (v ? String(v) : '');
 // A user seen within this window counts as online now (lastSeenAt is stamped every 3 minutes).

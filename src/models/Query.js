@@ -97,6 +97,10 @@ const querySchema = new mongoose.Schema(
 
     // Pipeline
     status: { type: String, enum: QUERY_STATUS_VALUES, default: 'new_query', index: true },
+    // Set while status is 'dead': why the lead was given up on, who moved it, and when.
+    deadReason: { type: String, enum: ['not_answered', 'not_interested'] },
+    deadAt: { type: Date },
+    deadBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true }, // assigned salesperson
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 

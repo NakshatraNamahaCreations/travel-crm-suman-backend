@@ -51,7 +51,7 @@ async function remind(inst, key) {
     inst.query ? Query.findById(inst.query).populate('destinations', 'name').lean() : null,
     inst.booking ? Booking.findById(inst.booking).select('status bookingNumber totalAmount paidAmount').lean() : null,
   ]);
-  if (!query || ['canceled', 'dropped'].includes(query.status)) return { skipped: 'trip_closed' };
+  if (!query || ['canceled', 'dropped', 'dead'].includes(query.status)) return { skipped: 'trip_closed' };
   if (booking?.status === 'cancelled') return { skipped: 'booking_cancelled' };
 
   // Notes are held back until the outcome is final, so a reminder that is retried every
