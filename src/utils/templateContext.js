@@ -98,7 +98,8 @@ const RESOLVERS = {
   },
   duration: ({ query }) => duration(query),
   company_name: ({ org }) => org?.officialName || org?.brandName || '',
-  company_short: ({ org }) => org?.brandPrefixCode || org?.brandName || org?.officialName || '',
+  // The company's name, never its invoice prefix code ("TRIP-27").
+  company_short: ({ org }) => org?.brandName || org?.officialName || '',
   company_phone: ({ org }) => org?.supportPhones?.[0] || org?.phone || '',
   company_website: ({ org }) => org?.website || '',
 
