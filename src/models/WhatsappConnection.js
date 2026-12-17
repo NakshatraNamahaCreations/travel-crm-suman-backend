@@ -29,6 +29,10 @@ const whatsappConnectionSchema = new mongoose.Schema(
     lastError: { type: String, trim: true, default: null },
     lastCheckedAt: { type: Date, default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    // Whose number this is. Null: the company's own number, linked by an admin, which carries
+    // automatic messages and any user who has not linked their own. Set: that user's personal
+    // number, used for the messages that user sends.
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
   },
   { timestamps: true }
 );

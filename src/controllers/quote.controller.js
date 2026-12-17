@@ -720,7 +720,7 @@ export const shareWhatsApp = asyncHandler(async (req, res) => {
   if (!text) throw ApiError.badRequest('Nothing to send');
 
   // This organization's own linked number, so the guest hears from the company they enquired with.
-  const sessionId = env.whatsapp.provider === 'openwa' ? await resolveSessionId() : undefined;
+  const sessionId = env.whatsapp.provider === 'openwa' ? await resolveSessionId(req.user) : undefined;
   const common = { phone, name: internal ? 'Team' : guest.name, sessionId };
   const markSent = async () => {
     if (!internal && quote.status === 'draft') { quote.status = 'sent'; await quote.save(); }

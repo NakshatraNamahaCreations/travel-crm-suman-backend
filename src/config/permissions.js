@@ -81,7 +81,7 @@ export const PAGE_SECTIONS = [
     { id: 'activity_prices', label: 'Travel Activity Prices', roles: ['operations'], via: ['activities.create', 'activities.edit', 'activities.delete'] },
   ] },
   { key: 'whatsapp', label: 'WhatsApp', modules: ['whatsapp'], pages: [
-    { id: 'whatsapp_connection', label: 'Connection', via: ['whatsapp.create', 'whatsapp.edit', 'whatsapp.delete'] },
+    { id: 'whatsapp_connection', label: 'Connection', roles: STAFF_MKT, via: ['whatsapp.create', 'whatsapp.edit', 'whatsapp.delete'] },
     { id: 'whatsapp_templates', label: 'Message Templates', roles: MKT, via: ['whatsapp.create', 'whatsapp.edit', 'whatsapp.delete'] },
   ] },
   { key: 'settings', label: 'Settings', modules: ['users', 'settings', 'teams', 'masterdata'], pages: [
@@ -200,6 +200,9 @@ export function userCan(user, key, custom = null) {
   const ov = readOverride(user.permissionOverrides, key);
   if (ov !== undefined && ov !== null) return !!ov;
   if (roleDefaults(user.role, custom).includes(key)) return true;
+  // Everyone links their own WhatsApp number there, so a role list saved before that existed
+  // must not hide it.
+  if (key === 'view.whatsapp_connection') return true;
   // A page nobody ticked or unticked for this person still opens when they were given one of
   // its actions by hand (e.g. a sales user ticked for "Hotels › Create" keeps Services › Hotels).
   if (isView(key)) {

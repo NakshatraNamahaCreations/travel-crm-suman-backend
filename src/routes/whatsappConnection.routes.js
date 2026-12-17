@@ -15,10 +15,14 @@ import {
 const router = Router();
 router.use(protect);
 
+// An admin links the company's number and needs the WhatsApp permission for it. Every other
+// user links only their own personal number, which changes nobody else's messages.
+const forCompany = (perm) => (req, res, next) => (req.user?.role === 'admin' ? can(perm)(req, res, next) : next());
+
 router.get('/', getConnection);
-router.get('/qr', can('whatsapp.edit'), getQr);
-router.post('/connect', can('whatsapp.edit'), connect);
-router.post('/disconnect', can('whatsapp.edit'), disconnect);
-router.delete('/', can('whatsapp.delete'), removeConnection);
+router.get('/qr', forCompany('whatsapp.edit'), getQr);
+router.post('/connect', forCompany('whatsapp.edit'), connect);
+router.post('/disconnect', forCompany('whatsapp.edit'), disconnect);
+router.delete('/', forCompany('whatsapp.delete'), removeConnection);
 
 export default router;

@@ -533,7 +533,7 @@ export const sendQueryWhatsAppTemplate = asyncHandler(async (req, res) => {
     templateName,
     bodyValues,
     body,
-    sessionId: env.whatsapp.provider === 'openwa' ? await resolveSessionId() : undefined,
+    sessionId: env.whatsapp.provider === 'openwa' ? await resolveSessionId(req.user) : undefined,
   });
   await logActivity(query._id, req.user._id, `sent WhatsApp template "${templateName}"`, 'note');
   return ok(res, { sent: true, ...result });

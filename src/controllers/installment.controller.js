@@ -445,7 +445,7 @@ export const sendPaymentTemplate = asyncHandler(async (req, res) => {
     bodyValues,
     body,
     // This organization's own linked number, so the guest hears from the company they booked with.
-    sessionId: env.whatsapp.provider === 'openwa' ? await resolveSessionId() : undefined,
+    sessionId: env.whatsapp.provider === 'openwa' ? await resolveSessionId(req.user) : undefined,
   });
   return ok(res, { sent: true, ...result });
 });

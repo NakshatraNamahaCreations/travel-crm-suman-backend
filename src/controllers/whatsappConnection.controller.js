@@ -24,7 +24,14 @@ import {
 // Derived from the organization id, not its display name: gateway session names are unique, and
 // two tenants may well both be called "Travels". Prefixed so a gateway shared with something
 // else still shows which rows are ours.
-const sessionNameFor = (orgId) => `crm-${String(orgId)}`;
+const sessionNameFor = (orgId, personalFor = null) =>
+  personalFor ? `crm-${String(orgId)}-u-${String(personalFor)}` : `crm-${String(orgId)}`;
+
+/**
+ * Admins link the company's number; everyone else links their own. The company number carries
+ * automatic messages and stands in for any user who has not linked one.
+ */
+export const personalScopeFor = (user) => (user && user.role !== 'admin' && user.role !== 'owner' ? user._id : null);
 
 /**
  * The row for this organization, created empty on first use so later writes are plain updates.
@@ -32,9 +39,9 @@ const sessionNameFor = (orgId) => `crm-${String(orgId)}`;
  * Upserted in one operation rather than read-then-create: the connection page polls, so two
  * requests can arrive together on a tenant that has no row yet and would otherwise each insert one.
  */
-async function connectionRow(userId) {
+async function connectionRow(userId, personalFor = null) {
   return WhatsappConnection.findOneAndUpdate(
-    {},
+    { user: personalFor || null },
     { $setOnInsert: { status: 'none', createdBy: userId } },
     { new: true, upsert: true, setDefaultsOnInsert: true }
   );
@@ -84,10 +91,10 @@ async function refresh(row) {
 // that could drift on something as consequential as which number sends.
 
 /** Current link state, refreshed from the gateway. */
-export async function readConnection(userId) {
+export async function readConnection(userId, personalFor = null) {
   if (!openwaConfigured()) return { configured: false, connected: false, status: 'not_configured' };
-  const row = await refresh(await connectionRow(userId));
-  return { configured: true, ...publicShape(row) };
+  const row = await refresh(await connectionRow(userId, personalFor));
+  return { configured: true, scope: personalFor ? 'personal' : 'company', ...publicShape(row) };
 }
 
 /**
@@ -102,11 +109,11 @@ const isAlreadyStarted = (err) =>
   err?.statusCode === 400 && /already\s+started/i.test(String(err?.message || ''));
 
 /** Create and start the session so a QR becomes available; reuses an existing one. */
-export async function startConnection(orgId, userId) {
+export async function startConnection(orgId, userId, personalFor = null) {
   if (!openwaConfigured()) throw ApiError.badRequest('The WhatsApp gateway is not configured on this server');
 
-  const row = await connectionRow(userId);
-  const name = sessionNameFor(orgId);
+  const row = await connectionRow(userId, personalFor);
+  const name = sessionNameFor(orgId, personalFor);
 
   if (!row.sessionId) {
     // A session may already exist on the gateway from an earlier attempt whose row was lost;
@@ -151,8 +158,8 @@ export async function startConnection(orgId, userId) {
 }
 
 /** The QR to scan, plus the state, so one poll answers both questions. */
-export async function readQr(userId) {
-  const row = await connectionRow(userId);
+export async function readQr(userId, personalFor = null) {
+  const row = await connectionRow(userId, personalFor);
   if (!row.sessionId) throw ApiError.badRequest('Start a connection first');
   const qrCode = await getSessionQr(row.sessionId);
   await refresh(row);
@@ -160,8 +167,8 @@ export async function readQr(userId) {
 }
 
 /** Unlink the handset but keep the session, so reconnecting is another scan, not a fresh setup. */
-export async function endConnection(userId) {
-  const row = await connectionRow(userId);
+export async function endConnection(userId, personalFor = null) {
+  const row = await connectionRow(userId, personalFor);
   if (!row.sessionId) return { configured: true, ...publicShape(row) };
   // logout unlinks the device; stop only halts the engine and would leave it linked.
   try {
@@ -177,8 +184,8 @@ export async function endConnection(userId) {
 }
 
 /** Remove the session from the gateway entirely. */
-export async function dropConnection(userId) {
-  const row = await connectionRow(userId);
+export async function dropConnection(userId, personalFor = null) {
+  const row = await connectionRow(userId, personalFor);
   if (row.sessionId) await deleteSession(row.sessionId);
   row.set({ sessionId: null, sessionName: null, status: 'none', phone: null, pushName: null, connectedAt: null });
   await row.save();
@@ -188,26 +195,38 @@ export async function dropConnection(userId) {
 // ── Tenant-facing handlers ───────────────────────────────────────────────────
 
 // GET /api/whatsapp-connection — current link state, refreshed from the gateway.
-export const getConnection = asyncHandler(async (req, res) =>
-  ok(res, await readConnection(req.user?._id))
-);
+export const getConnection = asyncHandler(async (req, res) => {
+  const personalFor = personalScopeFor(req.user);
+  const state = await readConnection(req.user?._id, personalFor);
+  if (state.configured === false) return ok(res, state);
+  if (personalFor) {
+    // A user without their own number still sends — from the company's. Say which.
+    const company = await WhatsappConnection.findOne({ user: null }).select('status phone').lean();
+    state.company = { connected: company?.status === 'ready', phone: company?.status === 'ready' ? company.phone : null };
+  } else {
+    // The admin sees whose personal numbers are linked.
+    const rows = await WhatsappConnection.find({ user: { $ne: null } }).populate('user', 'name role').select('user status phone').lean();
+    state.team = rows.filter((r) => r.user).map((r) => ({ name: r.user.name, role: r.user.role, connected: r.status === 'ready', phone: r.status === 'ready' ? r.phone : null }));
+  }
+  return ok(res, state);
+});
 
 // POST /api/whatsapp-connection/connect — create and start this organization's session, so a QR
 // becomes available. Safe to call again: an existing session is reused rather than duplicated.
 export const connect = asyncHandler(async (req, res) => {
-  const state = await startConnection(req.organization?._id ?? req.organization, req.user?._id);
+  const state = await startConnection(req.organization?._id ?? req.organization, req.user?._id, personalScopeFor(req.user));
   return state.alreadyConnected ? ok(res, state) : created(res, state);
 });
 
 // GET /api/whatsapp-connection/qr — the QR to scan, proxied so the gateway key stays server-side.
-export const getQr = asyncHandler(async (req, res) => ok(res, await readQr(req.user?._id)));
+export const getQr = asyncHandler(async (req, res) => ok(res, await readQr(req.user?._id, personalScopeFor(req.user))));
 
 // POST /api/whatsapp-connection/disconnect — unlink the handset but keep the session, so
 // reconnecting is another scan rather than a fresh setup.
-export const disconnect = asyncHandler(async (req, res) => ok(res, await endConnection(req.user?._id)));
+export const disconnect = asyncHandler(async (req, res) => ok(res, await endConnection(req.user?._id, personalScopeFor(req.user))));
 
 // DELETE /api/whatsapp-connection — remove the session from the gateway entirely.
-export const removeConnection = asyncHandler(async (req, res) => ok(res, await dropConnection(req.user?._id)));
+export const removeConnection = asyncHandler(async (req, res) => ok(res, await dropConnection(req.user?._id, personalScopeFor(req.user))));
 
 /**
  * The gateway session that should carry this organization's messages.
@@ -222,8 +241,17 @@ export const removeConnection = asyncHandler(async (req, res) => ok(res, await d
  * `ready` — quietly borrowed whichever session the variable happened to name. Returning null
  * instead makes the caller report "not connected", which is the truth.
  */
-export async function resolveSessionId() {
-  const row = await WhatsappConnection.findOne();
+export async function resolveSessionId(sender = null) {
+  // A user sending by hand goes out from their own linked number when they have one.
+  const personalFor = personalScopeFor(sender);
+  if (personalFor) {
+    const own = await readySession(await WhatsappConnection.findOne({ user: personalFor }));
+    if (own) return own;
+  }
+  return readySession(await WhatsappConnection.findOne({ user: null }));
+}
+
+async function readySession(row) {
   if (!row?.sessionId) return null;
   if (row.status === 'ready') return row.sessionId;
   // The stored status is only a cache, updated while someone has the Connection page open. A
