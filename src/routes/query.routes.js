@@ -31,7 +31,7 @@ router.get('/next-reference', nextReference);
 router.get('/export', exportQueries);
 router.get('/import-sample', importSampleXlsx);
 router.get('/', listQueries);
-router.post('/upload-csv', can('trips.create'), upload.single('file'), retenant, uploadQueriesCsv);
+router.post('/upload-csv', can('imports.create'), upload.single('file'), retenant, uploadQueriesCsv);
 router.get('/:id', getQuery);
 router.post('/', can('trips.create'), validate(createQuerySchema), createQuery);
 router.put('/:id', can('trips.edit'), validate(updateQuerySchema), updateQuery);
