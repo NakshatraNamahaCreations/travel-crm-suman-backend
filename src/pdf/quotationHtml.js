@@ -640,7 +640,7 @@ export function quotationHtml(q, org = null) {
       .filter((l) => !isServiceLine(l))
       .filter((l) => !(richBlocks && /^\s*\d{1,2}:\d{2}\s*$/.test(l)))
       .map((l) => `<div class="ditem">&bull;&nbsp; ${esc(l.trim())}</div>`).join('')
-      || (richBlocks ? '' : '<div class="ditem">&bull;&nbsp; Leisure day &mdash; enjoy the island at your own pace.</div>');
+      || (richBlocks ? '' : '<div class="ditem">&bull;&nbsp; Leisure day &mdash; free time to explore at your own pace.</div>');
     const title = d.title && !/^day\s*\d+$/i.test(d.title.trim()) && !richBlocks ? d.title : '';
     // Leftover free-text lines (day title, custom bullets) get their own
     // timeline row so everything hangs off the icon rail.
