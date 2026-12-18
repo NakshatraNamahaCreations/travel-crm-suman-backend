@@ -5,6 +5,7 @@
 // door to it, so one company can never address another's session.
 
 import { WhatsappConnection } from '../models/WhatsappConnection.js';
+import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created } from '../utils/apiResponse.js';
@@ -24,8 +25,10 @@ import {
 // Derived from the organization id, not its display name: gateway session names are unique, and
 // two tenants may well both be called "Travels". Prefixed so a gateway shared with something
 // else still shows which rows are ours.
+// The gateway allows 50 characters (letters, digits, hyphens). A user id is unique on its own, so a
+// personal session is named after the user alone: crm-u-<24 hex> is 30 characters.
 const sessionNameFor = (orgId, personalFor = null) =>
-  personalFor ? `crm-${String(orgId)}-u-${String(personalFor)}` : `crm-${String(orgId)}`;
+  personalFor ? `crm-u-${String(personalFor)}` : `crm-${String(orgId)}`;
 
 /**
  * Admins link the company's number; everyone else links their own. The company number carries
@@ -194,9 +197,25 @@ export async function dropConnection(userId, personalFor = null) {
 
 // ── Tenant-facing handlers ───────────────────────────────────────────────────
 
+/**
+ * Whose number a request is about. A user always works on their own. An admin works on the
+ * company number, or — with ?user=<id> — links or unlinks a team member's number for them, so
+ * the admin can scan that person's phone without logging in as them.
+ */
+async function targetFor(req) {
+  const own = personalScopeFor(req.user);
+  if (own) return own;
+  const id = String(req.query?.user || req.body?.user || '').trim();
+  if (!id) return null;
+  const member = /^[a-f0-9]{24}$/i.test(id) ? await User.findById(id).select('role').lean() : null;
+  if (!member) throw ApiError.notFound('Team member not found');
+  if (member.role === 'admin') throw ApiError.badRequest('An admin uses the company number');
+  return member._id;
+}
+
 // GET /api/whatsapp-connection — current link state, refreshed from the gateway.
 export const getConnection = asyncHandler(async (req, res) => {
-  const personalFor = personalScopeFor(req.user);
+  const personalFor = await targetFor(req);
   const state = await readConnection(req.user?._id, personalFor);
   if (state.configured === false) return ok(res, state);
   if (personalFor) {
@@ -204,29 +223,36 @@ export const getConnection = asyncHandler(async (req, res) => {
     const company = await WhatsappConnection.findOne({ user: null }).select('status phone').lean();
     state.company = { connected: company?.status === 'ready', phone: company?.status === 'ready' ? company.phone : null };
   } else {
-    // The admin sees whose personal numbers are linked.
-    const rows = await WhatsappConnection.find({ user: { $ne: null } }).populate('user', 'name role').select('user status phone').lean();
-    state.team = rows.filter((r) => r.user).map((r) => ({ name: r.user.name, role: r.user.role, connected: r.status === 'ready', phone: r.status === 'ready' ? r.phone : null }));
+    // The admin sees every team member, linked or not, and can link a number for any of them.
+    const [members, rows] = await Promise.all([
+      User.find({ role: { $nin: ['admin', 'owner'] }, isActive: { $ne: false } }).select('name role').sort('name').lean(),
+      WhatsappConnection.find({ user: { $ne: null } }).select('user status phone').lean(),
+    ]);
+    const byUser = new Map(rows.map((r) => [String(r.user), r]));
+    state.team = members.map((m) => {
+      const r = byUser.get(String(m._id));
+      return { id: String(m._id), name: m.name, role: m.role, connected: r?.status === 'ready', phone: r?.status === 'ready' ? r.phone : null, hasSession: !!r?.sessionId };
+    });
   }
   return ok(res, state);
 });
 
-// POST /api/whatsapp-connection/connect — create and start this organization's session, so a QR
-// becomes available. Safe to call again: an existing session is reused rather than duplicated.
+// POST /api/whatsapp-connection/connect — create and start the session, so a QR becomes
+// available. Safe to call again: an existing session is reused rather than duplicated.
 export const connect = asyncHandler(async (req, res) => {
-  const state = await startConnection(req.organization?._id ?? req.organization, req.user?._id, personalScopeFor(req.user));
+  const state = await startConnection(req.organization?._id ?? req.organization, req.user?._id, await targetFor(req));
   return state.alreadyConnected ? ok(res, state) : created(res, state);
 });
 
 // GET /api/whatsapp-connection/qr — the QR to scan, proxied so the gateway key stays server-side.
-export const getQr = asyncHandler(async (req, res) => ok(res, await readQr(req.user?._id, personalScopeFor(req.user))));
+export const getQr = asyncHandler(async (req, res) => ok(res, await readQr(req.user?._id, await targetFor(req))));
 
 // POST /api/whatsapp-connection/disconnect — unlink the handset but keep the session, so
 // reconnecting is another scan rather than a fresh setup.
-export const disconnect = asyncHandler(async (req, res) => ok(res, await endConnection(req.user?._id, personalScopeFor(req.user))));
+export const disconnect = asyncHandler(async (req, res) => ok(res, await endConnection(req.user?._id, await targetFor(req))));
 
 // DELETE /api/whatsapp-connection — remove the session from the gateway entirely.
-export const removeConnection = asyncHandler(async (req, res) => ok(res, await dropConnection(req.user?._id, personalScopeFor(req.user))));
+export const removeConnection = asyncHandler(async (req, res) => ok(res, await dropConnection(req.user?._id, await targetFor(req))));
 
 /**
  * The gateway session that should carry this organization's messages.
