@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { Counter } from './Counter.js';
 import { tenantPlugin } from '../tenant/tenantPlugin.js';
 import { shareTokenField } from '../utils/shareToken.js';
+import { bestSavedDay, fitsDay } from '../utils/dayMatch.js';
 
 const round = (n, to = 1) => {
   const r = Math.round(n / to) * to;
@@ -356,14 +357,28 @@ function flattenSelected(doc) {
   if (!doc.daysCustomized) {
     const byDay = autoDayPlan(pkg);
     const plan = doc.$locals?.destinationDays || [];
+    const library = doc.$locals?.dayLibrary || [];
     if (byDay.size || plan.length) {
       const totalDays = Math.max((doc.nights || 0) + 1, ...byDay.keys());
       // What each day includes, once chosen, is kept; a new day takes the destination's.
       const includedByDay = new Map((doc.days || []).map((x) => [x.dayNumber, x.included || []]));
+      // A day whose route matches a saved day ("srinagar to gulmarg" → the saved "Srinagar to
+      // Gulmarg") takes that one; the rest take the destination's day in the same position,
+      // unless a matched day already used it.
+      const routesByDay = new Map();
+      for (const t of pkg.transports || []) for (const n of (t.days?.length ? t.days : [t.day || 1])) routesByDay.set(n, [...(routesByDay.get(n) || []), t.serviceLocation]);
+      for (const a of pkg.activities || []) for (const n of (a.days?.length ? a.days : [1])) routesByDay.set(n, [...(routesByDay.get(n) || []), a.name]);
+      const used = new Set();
+      const matched = new Map();
+      for (let n = 1; n <= totalDays; n++) {
+        const m = bestSavedDay((routesByDay.get(n) || []).filter(Boolean), library, used, { first: n === 1, last: n === totalDays });
+        if (m) { matched.set(n, m); used.add(m.key); }
+      }
       doc.days = Array.from({ length: totalDays }, (_, i) => {
         const dayNo = i + 1;
         const d = byDay.get(dayNo);
-        const t = plan[i];
+        const pos = plan[i] && !used.has(plan[i].key) && fitsDay(plan[i].title, { first: dayNo === 1, last: dayNo === totalDays }) ? plan[i] : null;
+        const t = matched.get(dayNo) || pos;
         const lines = [];
         const seen = new Set();
         for (const l of [...String(t?.description || '').split('\n'), ...(d?.lines || [])]) {
@@ -393,18 +408,26 @@ function flattenSelected(doc) {
 // flattenSelected. Read-only lookups; a failure just means no destination plan.
 quoteSchema.pre('validate', async function loadDestinationDays() {
   this.$locals.destinationDays = [];
+  this.$locals.dayLibrary = [];
   if (!this.packages?.length || this.daysCustomized || !this.query) return;
   try {
     const trip = await mongoose.model('Query').findById(this.query._id || this.query)
       .select('destinations organization').setOptions({ skipTenant: true }).lean();
     const ids = (trip?.destinations || []).map(String);
-    if (!ids.length) return;
-    const dests = await mongoose.model('Destination').find({ _id: { $in: ids }, organization: trip.organization })
+    if (!trip) return;
+    // Every saved day of this company: the trip's destinations (in the trip's order) give the
+    // day-by-position plan; all of them, the trip's first, are matched against each day's route.
+    const dests = await mongoose.model('Destination').find({ organization: trip.organization, 'itinerary.0': { $exists: true } })
       .select('itinerary').setOptions({ skipTenant: true }).lean();
-    const byId = new Map(dests.map((d) => [String(d._id), d.itinerary || []]));
+    const daysOf = (d) => (d.itinerary || []).map((x, idx) => ({ ...x, key: `${d._id}:${idx}` }));
+    const filled = (x) => x.title || x.description;
+    const byId = new Map(dests.map((d) => [String(d._id), daysOf(d)]));
     this.$locals.destinationDays = ids.flatMap((id) => byId.get(id) || []);
+    const own = new Set(ids);
+    this.$locals.dayLibrary = [...this.$locals.destinationDays, ...dests.filter((d) => !own.has(String(d._id))).flatMap(daysOf)].filter(filled);
   } catch {
     this.$locals.destinationDays = [];
+    this.$locals.dayLibrary = [];
   }
 });
 

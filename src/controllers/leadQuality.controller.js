@@ -4,7 +4,7 @@ import { Integration } from '../models/Integration.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok } from '../utils/apiResponse.js';
 import { ApiError } from '../utils/ApiError.js';
-import { ownScope, applyScope } from '../utils/ownScope.js';
+import { ownScope, applyScope, canChangeLead } from '../utils/ownScope.js';
 import { logActivity } from './activity.controller.js';
 import { sendLeadStage, metaLeadIdOf } from '../utils/metaGraph.js';
 
@@ -80,6 +80,7 @@ export const setLeadQuality = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw ApiError.notFound('Lead not found');
   const query = await Query.findOne(applyScope({ _id: req.params.id }, ownScope(req.user)));
   if (!query) throw ApiError.notFound('Lead not found');
+  if (!canChangeLead(req.user, query)) throw ApiError.forbidden('You can view this lead but not change it — ask your admin for Trips › Edit.');
 
   const before = query.leadQuality?.status || null;
   query.leadQuality = quality ? { status: quality, at: new Date(), by: req.user._id } : undefined;

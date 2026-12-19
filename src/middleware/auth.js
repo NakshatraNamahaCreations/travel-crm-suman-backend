@@ -55,6 +55,7 @@ export const protect = asyncHandler(async (req, res, next) => {
     const org = await Organization.findById(user.organization).select('isActive subscription rolePermissions');
     assertOrgAccess(org);
     req.organization = org;
+    user.$locals.rolePermissions = org?.rolePermissions || null;
     req.organizationId = user.organization;
   }
 

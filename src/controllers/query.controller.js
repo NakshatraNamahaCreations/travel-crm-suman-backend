@@ -16,7 +16,7 @@ import { resolveSessionId } from './whatsappConnection.controller.js';
 import { autoSendTemplate } from '../utils/autoWhatsapp.js';
 import { assignLead, recordManualOwner } from './leadAssignment.controller.js';
 import { env } from '../config/env.js';
-import { ownScope, applyScope } from '../utils/ownScope.js';
+import { ownScope, applyScope, canChangeLead } from '../utils/ownScope.js';
 
 const LABEL = Object.fromEntries(QUERY_STATUSES.map((s) => [s.value, s.label]));
 
@@ -453,6 +453,7 @@ export const updateStatus = asyncHandler(async (req, res) => {
 
   const current = await Query.findById(req.params.id);
   if (!current) throw ApiError.notFound('Query not found');
+  if (!canChangeLead(req.user, current)) throw ApiError.forbidden('You can view this lead but not change it — ask your admin for Trips › Edit.');
 
   if (status === 'dropped' && !BEFORE_CONVERT.includes(current.status)) {
     throw ApiError.badRequest('A query can only be dropped before it is converted.');
@@ -509,8 +510,9 @@ export const deleteQuery = asyncHandler(async (req, res) => {
 // (rather than per-instalment) so every stage template — quotation,
 // follow-up, confirmation, travel documents, review — sends the same way.
 export const sendQueryWhatsAppTemplate = asyncHandler(async (req, res) => {
-  const query = await Query.findById(req.params.id).select('guest queryNumber');
+  const query = await Query.findById(req.params.id).select('guest queryNumber owner createdBy');
   if (!query) throw ApiError.notFound('Query not found');
+  if (!canChangeLead(req.user, query)) throw ApiError.forbidden('You can view this lead but not change it — ask your admin for Trips › Edit.');
 
   const { templateName, bodyValues } = req.body;
   if (!String(templateName || '').trim()) throw ApiError.badRequest('Template name is required');
