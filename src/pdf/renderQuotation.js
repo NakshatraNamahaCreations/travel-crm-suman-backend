@@ -18,6 +18,7 @@ import { pickTemplate, tripOf } from '../utils/quotationTheme.js';
 import { applyDocumentStyle, withHotelNames } from './quotationOptions.js';
 import { applyPageBanners } from './pageBanners.js';
 import { withDepartureDay, withLeisureDays } from './departureDay.js';
+import { withoutTransportLines, withTaxInclusion, withPaymentTerms } from './quoteContent.js';
 
 // The layout's own running header / footer, stood down when the company's banner takes its place.
 const BANNER_REPLACES = {
@@ -80,9 +81,10 @@ export function quotationLayoutFor(quote, org = null) {
 
 /** @param {object} quote plain quote object  @param {object|null} org plain OrgProfile */
 export function renderQuotation(quote, org = null) {
-  // The last day first (it becomes Departure), then any other unplanned day reads as leisure.
-  const q = withLeisureDays(withDepartureDay(withHotelNames(quote)));
+  // Cab lines out of the day text first, so a day left empty by them is filled below. Then the
+  // last day (it becomes Departure), then any other unplanned day reads as leisure.
+  const q = withTaxInclusion(withLeisureDays(withDepartureDay(withHotelNames(withoutTransportLines(quote)))));
   const key = quotationLayoutFor(q, org).key;
-  const html = applyDocumentStyle(RENDERERS[key](q, org), org);
+  const html = applyDocumentStyle(RENDERERS[key](q, withPaymentTerms(org, q)), org);
   return applyPageBanners(html, org, BANNER_REPLACES[key]);
 }

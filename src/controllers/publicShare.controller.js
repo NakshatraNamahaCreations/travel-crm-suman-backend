@@ -9,6 +9,7 @@ import { buildGstInvoicePdf } from './gstInvoice.controller.js';
 import { docFileName } from '../utils/docFileName.js';
 import { renderQuotation } from '../pdf/renderQuotation.js';
 import { voucherHtml } from '../pdf/voucherHtml.js';
+import { voucherExtrasFor } from '../pdf/voucherData.js';
 import { htmlToPdf } from '../pdf/renderPdf.js';
 import { runWithTenant } from '../tenant/context.js';
 import { ensureShareToken, shareUrlFor } from '../utils/shareToken.js';
@@ -42,8 +43,8 @@ const KINDS = {
     build: async (doc) => {
       const quote = await loadFullQuote(doc._id);
       const org = await OrgProfile.getFor(doc.organization).catch(() => null);
-      const booking = await Booking.findOne({ quote: quote._id }).select('driver').lean();
-      const html = voucherHtml(quote.toObject(), { org: org?.toObject(), type: 'trip', options: { tnc: true, driver: booking?.driver } });
+      const extras = await voucherExtrasFor(quote);
+      const html = voucherHtml(quote.toObject(), { org: org?.toObject(), type: 'trip', options: { tnc: true, ...extras } });
       const pdf = await htmlToPdf(html);
       return { pdf, filename: docFileName(quote.query, 'Travel-Documents') };
     },

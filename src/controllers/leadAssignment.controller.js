@@ -20,6 +20,7 @@ import {
 } from '../utils/assignmentEngine.js';
 import { runWithTenant } from '../tenant/context.js';
 import { LEAD_CHANNELS, channelMeta } from '../config/leadChannels.js';
+import { channelFromSourceName } from '../utils/leadChannel.js';
 import { ACTIVE_STATUSES } from '../constants/queryStatus.js';
 
 const DAY = 86400000;
@@ -125,11 +126,19 @@ function targetLabel(rule, labels) {
   return 'all sales';
 }
 
+/** The lead's channel the way Lead Sources reads it: tracking first, then the Source picked on
+ *  the lead (by name), else Direct. `labels` maps source ids to names when not populated. */
+export function channelOfQuery(query, labels = {}) {
+  const a = query?.attribution || {};
+  const srcName = query?.source?.name || labels[str(query?.source?._id || query?.source)];
+  return a.lastChannel || a.channel || channelFromSourceName(srcName) || 'direct';
+}
+
 /** Normalizes a Query into the flat shape the engine compares against. */
-export function leadFromQuery(query) {
+export function leadFromQuery(query, labels = {}) {
   const a = query?.attribution || {};
   return {
-    channel: a.channel || 'direct',
+    channel: channelOfQuery(query, labels),
     campaign: a.last?.campaign || a.first?.campaign || '',
     source: str(query?.source?._id || query?.source),
     destinations: (query?.destinations || []).map((d) => str(d?._id || d)),
@@ -192,7 +201,7 @@ export async function assignLead(query, { actor = null, settings = null, onlyIfM
       : null;
 
     const result = decideAssignment({
-      lead: leadFromQuery(query),
+      lead: leadFromQuery(query, labels),
       rules: decorated,
       reps,
       settings: asg,
@@ -211,7 +220,9 @@ export async function assignLead(query, { actor = null, settings = null, onlyIfM
 
     const log = {
       query: query._id,
-      channel: query.attribution?.channel || 'direct',
+      // The real source, as Lead Sources shows it, not "Direct" for every hand-typed lead.
+      channel: channelOfQuery(query, labels),
+      manual: false,
       rule: result.rule?._id || null,
       ruleLabel: result.rule?.label || null,
       method: result.method || null,
@@ -905,7 +916,7 @@ export const assignmentLog = asyncHandler(async (req, res) => {
 
 // POST /api/leads/assignment/reassign/:queryId  { owner, note }
 export const reassignLead = asyncHandler(async (req, res) => {
-  const query = await Query.findById(req.params.queryId).select('queryNumber guest owner attribution');
+  const query = await Query.findById(req.params.queryId).select('queryNumber guest owner attribution source').populate('source', 'name');
   if (!query) throw ApiError.notFound('Lead not found');
 
   // `auto` re-runs the engine; otherwise a named owner is taken as a manual override.
@@ -931,7 +942,7 @@ export const reassignLead = asyncHandler(async (req, res) => {
     AssignmentLog.create({
       query: query._id,
       assignedTo: owner._id,
-      channel: query.attribution?.channel || 'direct',
+      channel: channelOfQuery(query),
       method: 'direct',
       manual: true,
       actor: req.user._id,
@@ -1029,9 +1040,11 @@ export async function shareOutManagerLeadsNow({ actor = null, dryRun = false, se
 /** Writes down that a person was given a lead by hand, so the share-out leaves it with them. */
 export async function recordManualOwner(queryId, ownerId, actorId, why) {
   if (!queryId || !ownerId) return;
+  const q = await Query.findById(queryId).select('attribution source').populate('source', 'name').lean().catch(() => null);
   await AssignmentLog.create({
     query: queryId,
     assignedTo: ownerId,
+    channel: channelOfQuery(q),
     method: 'direct',
     manual: true,
     actor: actorId || null,

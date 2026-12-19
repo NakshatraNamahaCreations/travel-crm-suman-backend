@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   listServiceBookings,
   generateServiceBookings,
+  resyncServiceBookingsNow,
   updateServiceBooking,
   deleteServiceBooking,
   generateHotelVoucher,
@@ -14,6 +15,7 @@ router.use(protect);
 
 router.get('/', listServiceBookings);
 router.post('/generate', can('bookings.create'), generateServiceBookings);
+router.post('/resync', can('bookings.create'), resyncServiceBookingsNow);
 router.get('/:id/hotel-info', getHotelVoucherInfo);
 router.post('/:id/voucher', can('bookings.create'), generateHotelVoucher);
 router.patch('/:id', can('bookings.create'), updateServiceBooking);

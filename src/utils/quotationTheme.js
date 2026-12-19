@@ -229,6 +229,29 @@ export function pickBanner(org, trip) {
   return { image: null, source: 'config' };
 }
 
+// Stock cover photos for a company that has set no banner, by the trip's place names. A cover
+// that is only a blue block looks unfinished; a photo of the right kind of place does not.
+const STOCK_COVERS = [
+  { rx: /kashmir|srinagar|gulmarg|pahalgam|sonamarg|dal lake/i, id: '1595815771614-ade9d652a65d' },
+  { rx: /ladakh|\bleh\b|himachal|manali|shimla|spiti|sikkim|gangtok|darjeeling|uttarakhand|nainital|mussoorie|auli|nepal|bhutan|switzerland|mountain|hill/i, id: '1464822759023-fed622ff2c3b' },
+  { rx: /kerala|munnar|alleppey|alappuzha|kochi|cochin|backwater|thekkady/i, id: '1602216056096-3b40cc0c9944' },
+  { rx: /rajasthan|jaipur|udaipur|jodhpur|jaisalmer|pushkar/i, id: '1477587458883-47145ed94245' },
+  { rx: /agra|taj|delhi|golden triangle/i, id: '1524492412937-b28074a5d7da' },
+  { rx: /bali|indonesia/i, id: '1537996194471-e657df975ab4' },
+  { rx: /andaman|port blair|havelock|goa|maldives|lakshadweep|mauritius|phuket|krabi|beach|island/i, id: '1507525428034-b723cf961d3e' },
+];
+const STOCK_DEFAULT = '1488646953014-85cb44e25828';
+
+/** A stock cover photo for this trip (destination names first, then hotel cities). */
+export function stockCover(trip) {
+  const names = (trip?.names || []).map((n) => String(n || ''));
+  for (const n of names) {
+    const hit = STOCK_COVERS.find((s) => s.rx.test(n));
+    if (hit) return `https://images.unsplash.com/photo-${hit.id}?w=1600&q=75`;
+  }
+  return `https://images.unsplash.com/photo-${STOCK_DEFAULT}?w=1600&q=75`;
+}
+
 /**
  * Which layout this trip's destination asks for.
  *

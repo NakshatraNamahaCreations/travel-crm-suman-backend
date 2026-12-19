@@ -17,6 +17,7 @@
 import { resolveQuotationTheme, themeCss, readableOn, shade } from '../utils/quotationTheme.js';
 import { orgIdentity, orgBank } from './orgIdentity.js';
 import { sectionOn, dayIncluded, dayIncludedHtml, dayExtras, daySubtitleHtml, dayExtrasHtml } from './quotationOptions.js';
+import { priceSplit } from './quoteContent.js';
 
 /* ------------------------------ small helpers ------------------------------ */
 
@@ -90,7 +91,10 @@ export function quotationPremiumHtml(q, org = null) {
 
   const price = q.pricing || {};
   const total = price.total || 0;
-  const perPerson = pax ? Math.round(total / pax) : 0;
+  // Per adult / per child figures that add up exactly to the total.
+  const split = priceSplit(q);
+  const perPerson = pax ? split.perAdult : 0;
+  const ppWord = (q.pax?.children || []).length && (q.pax?.adults || 0) ? 'per adult' : 'per person';
 
   /* ----------------------------- cover ----------------------------- */
 
@@ -127,7 +131,7 @@ export function quotationPremiumHtml(q, org = null) {
       <div class="cover-price">
         <div class="cp-k">Total package</div>
         <div class="cp-v">${inr(total)}</div>
-        ${perPerson ? `<div class="cp-x">${inr(perPerson)} per person</div>` : ''}
+        ${perPerson ? `<div class="cp-x">${inr(perPerson)} ${ppWord}${split.perChild != null ? ` &middot; ${inr(split.perChild)} per child` : ''}</div>` : ''}
       </div>` : ''}
     </div>
   </div>
@@ -160,7 +164,7 @@ export function quotationPremiumHtml(q, org = null) {
       ${on('priceBreakdown') ? priceRows : ''}
       <tr class="tot"><td>Total payable</td><td class="n">${inr(total)}</td></tr>
     </table>
-    ${perPerson ? `<div class="price-pp">Works out to <b>${inr(perPerson)}</b> per person for ${pax} travell${pax === 1 ? 'er' : 'ers'}.</div>` : ''}
+    ${perPerson ? `<div class="price-pp">Works out to <b>${esc(split.text)}</b>.${split.note ? ` ${esc(split.note)}` : ''}</div>` : ''}
   </div>`;
 
   const glanceBlock = section('Overview', 'At a glance', `

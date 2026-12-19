@@ -55,6 +55,18 @@ export const createPayment = asyncHandler(async (req, res) => {
   if (req.body.party === 'customer' && !req.body.booking) {
     throw ApiError.badRequest('Customer payment requires a booking');
   }
+  // Same limits as Log Payment: more than 0, and a customer payment no more than the
+  // booking's balance unless confirmed as an advance / excess with a reason.
+  const amount = Number(req.body.amount);
+  if (!Number.isFinite(amount) || amount <= 0) throw ApiError.badRequest('Enter the amount received — it must be more than 0');
+  if (req.body.party === 'customer') {
+    const b = await Booking.findById(req.body.booking).select('totalAmount paidAmount').lean();
+    const balance = Math.max(0, (b?.totalAmount || 0) - (b?.paidAmount || 0));
+    const excessOk = req.body.excess === true && String(req.body.excessReason || '').trim().length >= 3;
+    if ((b?.totalAmount || 0) > 0 && amount > balance + 0.5 && !excessOk) {
+      throw new ApiError(422, `₹${Math.round(amount).toLocaleString('en-IN')} is more than the balance due on this booking (₹${Math.round(balance).toLocaleString('en-IN')}).`);
+    }
+  }
   const payment = await Payment.create({ ...req.body, createdBy: req.user._id });
   if (payment.party === 'customer') await syncBookingPaid(payment.booking);
   return created(res, payment);

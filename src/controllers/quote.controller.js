@@ -20,6 +20,7 @@ import { ensureShareToken, shareUrlFor } from '../utils/shareToken.js';
 import { env } from '../config/env.js';
 import { resolveSessionId } from './whatsappConnection.controller.js';
 import { Booking } from '../models/Booking.js';
+import { voucherExtrasFor } from '../pdf/voucherData.js';
 import { quoteProfit } from '../utils/bookingSync.js';
 import { autoSendTemplate } from '../utils/autoWhatsapp.js';
 import { orgIdentity } from '../pdf/orgIdentity.js';
@@ -486,12 +487,13 @@ export const quoteVoucher = asyncHandler(async (req, res) => {
   const quote = await loadFullQuote(req.params.id);
   const org = await OrgProfile.getFor(req.organizationId).catch(() => null);
   const on = (v) => v === '1' || v === 'true';
-  const booking = await Booking.findOne({ quote: quote._id }).select('driver').lean();
+  // Driver, balance due, hotel confirmation nos. / addresses and arrival / departure.
+  const extras = await voucherExtrasFor(quote);
   const html = voucherHtml(quote.toObject(), {
     org: org?.toObject(),
     type: ['trip', 'hotels', 'activity'].includes(req.query.type) ? req.query.type : 'trip',
     options: {
-      driver: booking?.driver,
+      ...extras,
       prices: on(req.query.prices),
       removeBranding: on(req.query.removeBranding),
       removeItinerary: on(req.query.removeItinerary),

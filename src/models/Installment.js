@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { Counter } from './Counter.js';
 import { tenantPlugin } from '../tenant/tenantPlugin.js';
 import { shareTokenField } from '../utils/shareToken.js';
+import { istDayStart } from '../utils/moneyDue.js';
 
 // A scheduled payment due (instalment) — incoming (from customer) or outgoing (to supplier).
 // Status is derived: paid+verified = paid, paid+!verified = unverified, else overdue/upcoming by due date.
@@ -76,9 +77,8 @@ const installmentSchema = new mongoose.Schema(
 installmentSchema.virtual('status').get(function () {
   if (this.paid && this.verified) return 'paid';
   if (this.paid && !this.verified) return 'unverified';
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  if (this.dueDate && this.dueDate < today) return 'overdue';
+  // Overdue from the day after the due date, in India time.
+  if (this.dueDate && this.dueDate < istDayStart(0)) return 'overdue';
   return 'upcoming';
 });
 

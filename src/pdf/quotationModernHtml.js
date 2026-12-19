@@ -13,7 +13,8 @@
  * while one without that card just looks shorter.
  */
 
-import { resolveQuotationTheme, themeCss, readableOn } from '../utils/quotationTheme.js';
+import { resolveQuotationTheme, themeCss, readableOn, stockCover } from '../utils/quotationTheme.js';
+import { priceSplit, transportsOnDay } from './quoteContent.js';
 import { sectionOn, dayIncluded, dayIncludedHtml, dayExtras, daySubtitleHtml, dayExtrasHtml } from './quotationOptions.js';
 
 /* ------------------------------ small helpers ------------------------------ */
@@ -147,7 +148,8 @@ export function quotationModernHtml(q, org = null) {
   );
 
   const total = q.pricing?.total || 0;
-  const perPerson = pax ? Math.round(total / pax) : 0;
+  // Per adult and per child, adding up exactly to the total.
+  const split = priceSplit(q);
   const advancePct = theme.advance.percent;
   const advance = Math.round((total * advancePct) / 100);
 
@@ -156,11 +158,19 @@ export function quotationModernHtml(q, org = null) {
     ['Trip Type', pkg.name || 'Holiday Package'],
     [guestName, pax ? `${pax} ${pax === 1 ? 'Person' : 'Persons'}` : ''],
   ];
+  // The trip's main destination and length ("Kashmir 4N/5D"), not every place on the route:
+  // the long "SRINAGAR & GULMARG & PAHALGAM" line is what the client asked to remove.
+  const titleCase = (s) => String(s || '').trim().toLowerCase().replace(/(^|[\s(/-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+  const mainPlace = titleCase(destNames[0] || cities[0] || '') || String(q.title || pkg.name || '').trim();
+  const coverTitle = mainPlace ? `${mainPlace}${nights ? ` ${nights}N/${nights + 1}D` : ''}` : '';
+  // No banner set: a stock photo of the right kind of place, never a bare blue block.
+  const coverImage = theme.banner.image || stockCover({ names: [...destNames, ...cities] });
   const coverPage = `
-    ${theme.banner.image ? `<img class="cv-hero" src="${esc(theme.banner.image)}" alt="" onerror="this.remove()">` : '<div class="cv-hero cv-hero-blank"></div>'}
+    <img class="cv-hero" src="${esc(coverImage)}" alt="" onerror="this.remove()">
     <div class="cv-veil"></div>
     ${info.logo ? `<img class="cv-logo" src="${esc(info.logo)}" alt="" onerror="this.remove()">` : ''}<div class="cv-logo-word">${esc(info.name)}</div>
     <div class="cv-bottom">
+    ${coverTitle ? `<div class="cv-title"><div class="cv-kicker">Holiday quotation for ${esc(guestName)}</div><h1>${esc(coverTitle)}</h1></div>` : ''}
     ${info.tagline ? `<div><div class="cv-tag" style="margin-top:0">${esc(info.tagline)}</div></div>` : ''}
     <div class="cv-cards">
       <div class="cv-card">
@@ -214,12 +224,14 @@ export function quotationModernHtml(q, org = null) {
     </div>
     ${band('Quote Price')}
     <table class="price">
-      <thead><tr><th>Per Person (${esc(q.currency || 'INR')})</th><th>Total${pax ? ` for ${pax} ${pax === 1 ? 'Person' : 'Persons'}` : ''} (${esc(q.currency || 'INR')})</th></tr></thead>
+      <thead><tr><th>${children && adults ? 'Per Adult' : 'Per Person'} (${esc(q.currency || 'INR')})</th>${split.perChild != null ? `<th>Per Child (${esc(q.currency || 'INR')})</th>` : ''}<th>Total${pax ? ` for ${pax} ${pax === 1 ? 'Person' : 'Persons'}` : ''} (${esc(q.currency || 'INR')})</th></tr></thead>
       <tbody><tr>
-        <td><span class="big">${num(perPerson)} /-</span><small>per person</small></td>
-        <td><span class="big">${num(total)} /-</span>${pax ? `<small>${pax} ${pax === 1 ? 'person' : 'persons'} &times; ${num(perPerson)}</small>` : ''}</td>
+        <td><span class="big">${num(split.perAdult)} /-</span><small>${children && adults ? 'per adult' : 'per person'}</small></td>
+        ${split.perChild != null ? `<td><span class="big">${num(split.perChild)} /-</span><small>per child</small></td>` : ''}
+        <td><span class="big">${num(total)} /-</span>${pax ? `<small>${esc(split.text)}</small>` : ''}</td>
       </tr></tbody>
     </table>
+    ${split.note ? `<div class="bookterms">${esc(split.note)}</div>` : ''}
     ${total && theme.advance.show ? `<div class="advance"><b>Advance to confirm booking:</b> ${advancePct}% of total package cost = <b>${inr(advance)}</b></div>` : ''}
     ${theme.bookingTerms ? `<div class="bookterms"><b>Booking terms:</b> ${esc(theme.bookingTerms)}</div>` : ''}`;
 
@@ -237,7 +249,7 @@ export function quotationModernHtml(q, org = null) {
     return `
     <div class="hcard">
       <div class="hmain">
-        <div class="hnights">${nightLabel(h.nights)} <span class="hat">Night${(h.nights || []).length === 1 ? '' : 's'} at <b>${esc(h.city || '')}</b></span></div>
+        <div class="hnights">${nightLabel(h.nights)} <span class="hat">Night${(h.nights || []).length === 1 ? '' : 's'}${h.city ? ` at <b>${esc(h.city)}</b>` : ''}</span></div>
         ${checkIn ? `<div class="hsub">Check-in on ${checkIn}</div>` : ''}
         ${options.map((o, i) => `
           ${options.length > 1 ? `<div class="hopt">${i ? 'OR<br>' : ''}OPTION ${i + 1}</div>` : ''}
@@ -250,7 +262,10 @@ export function quotationModernHtml(q, org = null) {
           ${h.roomType ? `<div><div class="fk">ROOM TYPE</div><div class="fv">${esc(h.roomType)}</div></div>` : ''}
         </div>
       </div>
-      ${photos.length ? `<figure class="hpic${photos.length > 1 ? ' two' : ''}">${photos.map((src) => `<img src="${esc(src)}" alt="" onerror="this.remove()">`).join('')}<figcaption>${esc(h.city || '')}</figcaption></figure>` : ''}
+      ${photos.length
+        ? `<figure class="hpic${photos.length > 1 ? ' two' : ''}">${photos.map((src) => `<img src="${esc(src)}" alt="" onerror="this.remove()">`).join('')}<figcaption>${esc(h.city || '')}</figcaption></figure>`
+        // No photo: a quiet box with the hotel's name, so the card keeps its shape.
+        : `<figure class="hpic"><div class="hph"><span>&#127976;</span><b>${esc(h.hotel?.name || h.hotelName || 'Hotel')}</b>${h.city ? `<small>${esc(h.city)}</small>` : ''}</div></figure>`}
     </div>`;
   }).join('');
 
@@ -291,12 +306,19 @@ export function quotationModernHtml(q, org = null) {
     </table>` : '';
 
   /* ----------------------- 5. inclusions / exclusions ---------------------- */
+  // The package's special services (hotel extras like a special dinner, trip extras like a
+  // Shikara ride) are part of what the price covers, so they list with the inclusions.
+  const listed = new Set((q.inclusions || []).map((x) => String(x).toLowerCase().trim()));
+  const specials = uniq([
+    ...(pkg.inclusions || []).map((x) => [x.service, x.hotelName && `(${x.hotelName})`].filter(Boolean).join(' ')),
+    ...(pkg.extras || []).map((e) => e.label || e.name),
+  ].map((s) => String(s || '').trim())).filter((s) => !listed.has(s.toLowerCase()));
   const incExcPage = `
     ${band('Inclusions / Exclusions')}
     <div class="ie">
       <div>
         <h3 class="ie-h inc">Inclusions</h3>
-        <ul class="bullets">${(q.inclusions || []).map((x) => `<li>${esc(x)}</li>`).join('') || '<li>As discussed with your consultant.</li>'}</ul>
+        <ul class="bullets">${[...(q.inclusions || []), ...specials].map((x) => `<li>${esc(x)}</li>`).join('') || '<li>As discussed with your consultant.</li>'}</ul>
       </div>
       <div>
         <h3 class="ie-h exc">Exclusions</h3>
@@ -321,6 +343,7 @@ export function quotationModernHtml(q, org = null) {
           ${d.description ? `<p>${esc(plain(d.description))}</p>` : ''}
           ${d.sightseeing ? `<div class="itplus"><span>+</span><div><b>${esc(plain(d.sightseeing))}</b></div></div>` : ''}
           ${dayIncludedHtml(d)}
+          ${transportsOnDay(q, d.dayNumber || 1).map((t) => `<div class="ittr"><b>Transport:</b> ${esc(t)}</div>`).join('')}
         </div>
       </div>${dayExtras(d).map((x) => `
       <div class="itd itd-extra">
@@ -424,8 +447,9 @@ export function quotationModernHtml(q, org = null) {
       // Then hotels, transport, the day plan, inclusions / exclusions and the closing note flow on
       // as one sheet, in that order, so the day plan does not start on a fresh page and leave the
       // end of the transport table alone on a near-empty one.
-      : [page(info, summaryPage),
-        (parts.stay || parts.days || parts.close) && page(info, [parts.stay, parts.days, parts.close].filter(Boolean).join('<div class="gap"></div>'))]),
+      // The summary runs straight on into the hotels too: a page break after the price box left
+      // half a page blank.
+      : [page(info, [summaryPage, parts.stay, parts.days, parts.close].filter(Boolean).join('<div class="gap"></div>'))]),
   ].filter(Boolean).join('');
 
   return `<!doctype html><html><head><meta charset="utf-8">
@@ -474,8 +498,9 @@ body{font:13px/1.55 "Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--q-t
    the photo: destination banners often carry their own lettering ("JAMMU & KASHMIR") and the
    two collided. The band reads the same whatever picture is behind it. */
 .cv-bottom{position:absolute;left:34px;right:34px;bottom:84px;z-index:3;display:flex;flex-direction:column;gap:14px}
-.cv-title{text-align:left;color:#fff;background:var(--q-primary);border-left:7px solid var(--q-accent);border-radius:10px;padding:16px 24px 18px;box-shadow:0 6px 22px rgba(0,0,0,.28)}
-.cv-title h1{margin:0;font-size:46px;line-height:1.02;font-weight:800;letter-spacing:.01em;text-transform:uppercase;overflow-wrap:anywhere}
+.cv-title{text-align:left;color:var(--band-fg);background:var(--q-primary);border-left:7px solid var(--q-accent);border-radius:10px;padding:16px 24px 18px;box-shadow:0 6px 22px rgba(0,0,0,.28)}
+.cv-title h1{margin:0;font-size:46px;line-height:1.02;font-weight:800;letter-spacing:.01em;overflow-wrap:anywhere}
+.cv-kicker{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;opacity:.85;margin-bottom:6px}
 .cv-tag{margin-top:10px;display:inline-block;background:rgba(255,255,255,.93);color:var(--q-primary);border-radius:7px;padding:5px 18px;font-size:16px;font-style:italic;font-weight:700}
 .cv-cards{display:flex;gap:14px}
 .cv-card{flex:1;background:rgba(255,255,255,.95);border-radius:10px;padding:14px 18px}
@@ -529,6 +554,10 @@ h3{margin:0 0 5px;color:var(--q-primary);font-size:14.5px}
 .hpic img{width:100%;height:126px;object-fit:cover;border:1px solid #e3e8f0;border-radius:6px;display:block}
 .hpic.two img{height:92px}
 .hpic.two img + img{margin-top:6px}
+.hph{height:126px;border:1px dashed var(--q-soft);border-radius:6px;background:var(--q-tint);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:8px;text-align:center;color:var(--q-primary)}
+.hph span{font-size:30px;line-height:1;opacity:.55}
+.hph b{font-size:12px;line-height:1.25}
+.hph small{color:#8a93a4;font-size:10.5px}
 .hpic figcaption{text-align:center;color:#8a93a4;font-size:11px;margin-top:3px}
 
 /* tables */
@@ -558,6 +587,8 @@ h3{margin:0 0 5px;color:var(--q-primary);font-size:14.5px}
 .itb h3{margin:1px 0 2px;font-size:16px}
 .itloc{color:#8a93a4;font-size:11.5px;margin-bottom:4px}
 .itb p{margin:4px 0;text-align:justify}
+.ittr{margin:3px 0 2px;font-size:0.92em}
+.ittr b{margin-right:6px}
 .itd-extra{margin:-4px 0 11px}
 .itn-plus{width:34px;margin:0 5px;padding:5px 0}
 .itn-plus b{font-size:18px}

@@ -33,6 +33,9 @@ const serviceBookingSchema = new mongoose.Schema(
     cnb: { type: Number, default: 0 }, // child no bed (comp, upto 5y)
     nights: [{ type: Number }],
     day: { type: Number }, // trip day number (operational services)
+    days: [{ type: Number }], // every trip day an operational service runs on (a 5-day cab: [1..5])
+    // Where an operational line came from in the quote: transport, activity, extra (special service), inclusion.
+    source: { type: String, trim: true },
     checkIn: { type: Date },
     checkOut: { type: Date },
     detail: { type: String, trim: true }, // free-text "Stay and Services" breakdown

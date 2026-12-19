@@ -12,19 +12,17 @@ import { ApiError } from '../utils/ApiError.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
 import { env } from '../config/env.js';
 import { LEAD_CHANNELS, channelMeta, isPaidChannel } from '../config/leadChannels.js';
-import { CLASSIFICATION_ORDER } from '../utils/leadChannel.js';
+import { CLASSIFICATION_ORDER, SOURCE_NAME_CHANNELS } from '../utils/leadChannel.js';
 import { technicalDetails } from '../utils/leadAttribution.js';
 import { QUERY_STATUSES } from '../constants/queryStatus.js';
+// Same definitions of a won sale, conversion and profit the sales report uses, so the pages
+// cannot disagree about how many leads became customers.
+import { WON, conversionPct as pct, tripProfits } from '../utils/salesMetrics.js';
 
 const STATUS_LABEL = Object.fromEntries(QUERY_STATUSES.map((s) => [s.value, s.label]));
 
-// Same definition of a won sale the sales report uses, so the two pages cannot disagree about
-// how many leads became customers.
-const WON = ['converted', 'on_trip', 'past'];
-
 const DAY = 86400000;
 const round = (n) => Math.round(Number(n) || 0);
-const pct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
 
 /** Range from query params, defaulting to the last 30 days (what the page opens on). */
 function rangeFrom(q) {
@@ -38,21 +36,6 @@ function rangeFrom(q) {
 /** Which attribution field carries the credit, given the requested view. Stored at both ends,
  *  so switching between them is a change of field and not a re-ingest. */
 const creditField = (credit) => (credit === 'first' ? 'attribution.firstChannel' : 'attribution.lastChannel');
-
-/**
- * The channel a lead's Source (the dropdown an agent picks from) points to, by its name: a lead
- * typed in by hand with Source "Google Ads" belongs on the Google Ads card, not in Direct.
- * First match wins, so "Google Search (SEO)" is organic before "Google" reads as paid.
- */
-const SOURCE_NAME_CHANNELS = [
-  ['seo|organic|google search|search engine', 'organic'],
-  ['google|adwords|gads|ppc', 'google_ads'],
-  ['facebook|instagram|meta|\\bfb\\b|\\big\\b|insta', 'meta_ads'],
-  ['blog', 'blog'],
-  ['referr|partner|influencer|affiliate|b2b|agent', 'referral'],
-  ['whats ?app|sms|walk|offline|flyer|hoarding|qr|phone|call|email|newsletter', 'offline'],
-  ['sheet|excel|import|csv', 'import'],
-];
 
 /** Stages that put the channel of the lead's picked Source on `_srcCh` (null when none fits).
  *  `prefix` is where the lead sits in the document ('q.' in the quotes pipeline). */
@@ -111,7 +94,13 @@ async function channelRollup(req, range, credit) {
           conversion: { $sum: { $cond: [{ $in: ['$status', WON] }, 1, 0] } },
           dropped: { $sum: { $cond: [{ $eq: ['$status', 'dropped'] }, 1, 0] } },
           revenue: { $sum: { $cond: [{ $in: ['$status', WON] }, { $ifNull: ['$bookedAmount', 0] }, 0] } },
-          profit: { $sum: { $cond: [{ $in: ['$status', WON] }, { $ifNull: ['$profit', 0] }, 0] } },
+          wonIds: { $push: { $cond: [{ $in: ['$status', WON] }, '$_id', '$$REMOVE'] } },
+          // No tracked channel and no Source picked: the chart can only call these Direct / Unknown.
+          lost: { $sum: { $cond: [{ $and: [
+            { $eq: [{ $ifNull: ['$' + creditField(credit), null] }, null] },
+            { $eq: [{ $ifNull: ['$attribution.channel', null] }, null] },
+            { $eq: [{ $ifNull: ['$source', null] }, null] },
+          ] }, 1, 0] } },
         },
       },
     ]),
@@ -126,6 +115,10 @@ async function channelRollup(req, range, credit) {
       { $group: { _id: '$_ch', quotes: { $sum: 1 } } },
     ]),
   ]);
+
+  // Profit per channel from the shared per-trip figure (same as the trip's Profit Report).
+  const fin = await tripProfits(leadRows.flatMap((r) => r.wonIds || []));
+  for (const r of leadRows) r.profit = (r.wonIds || []).reduce((s, id) => s + (fin.get(String(id))?.profit || 0), 0);
 
   const byKey = new Map(leadRows.map((r) => [r._id || 'direct', r]));
   const quotesByKey = new Map(quoteRows.map((r) => [r._id || 'direct', r.quotes]));
@@ -149,7 +142,7 @@ const bucketLabel = (b, size) => (size === 1 ? fmtDay(b.start) : fmtDay(b.start)
 
 /** The plain-English takeaways panel. Derived, never hard-coded: an insight that stops being
  *  true has to stop being shown, or the panel becomes decoration nobody trusts. */
-function buildInsights({ channels, summary, health, credit }) {
+function buildInsights({ channels, summary, health, credit, lost = 0 }) {
   const out = [];
   const money = (n) => '₹' + round(n).toLocaleString('en-IN');
   const withLeads = channels.filter((c) => c.leads > 0);
@@ -202,14 +195,19 @@ function buildInsights({ channels, summary, health, credit }) {
     });
   }
 
-  if (health?.missing > 0) {
+  // Counted the way the chart credits leads: a lead with a Source picked by hand is not lost,
+  // even without tracking data. Only leads the chart can only call Direct / Unknown count.
+  if (lost > 0) {
+    const sourcedPct = pct(summary.leads - lost, summary.leads);
+    const formHint = health?.worstPoint && health.worstPoint.count <= lost;
     out.push({
-      tone: health.pct < 85 ? 'bad' : 'warn', icon: '!',
-      title: health.missing + ' lead' + (health.missing === 1 ? '' : 's') + ' lost their source',
-      body: health.worstPoint
-        ? health.worstPoint.count + ' of them came from "' + health.worstPoint.formName
-          + '", which is not sending tracking data. Fixing that one form takes you to ' + health.projectedPct + '%.'
-        : 'They arrived with no tracking information at all. Check the Setup page for untracked capture points.',
+      tone: sourcedPct < 85 ? 'bad' : 'warn', icon: '!',
+      title: lost + ' lead' + (lost === 1 ? '' : 's') + ' lost their source',
+      body: formHint
+        ? 'Some of them came from "' + health.worstPoint.formName + '", which is not sending tracking data. '
+          + 'Pick a Source on these leads, or fix that form.'
+        : 'They have no tracking data and no Source picked, so they show as Direct / Unknown. '
+          + 'Pick a Source on these leads, or check the Setup page for untracked capture points.',
     });
   }
 
@@ -372,7 +370,13 @@ export const leadReport = asyncHandler(async (req, res) => {
     costPerLead: cpl,
     topChannel: channels.slice().sort((a, b) => b.leads - a.leads)[0]?.key || null,
     cheapestChannel: withSpend.slice().sort((a, b) => a.costPerLead - b.costPerLead)[0]?.key || null,
-    bestConvertingChannel: channels.filter((c) => c.leads >= 5).sort((a, b) => b.conversionPct - a.conversionPct)[0]?.key || null,
+    // Direct / Unknown is not a source anyone can spend more on, so it is never the headline,
+    // and "most often" needs at least two real sources to compare.
+    bestConvertingChannel: (() => {
+      const real = channels.filter((c) => c.leads >= 5 && c.key !== 'direct');
+      const best = real.sort((a, b) => b.conversionPct - a.conversionPct)[0];
+      return real.length >= 2 && best?.conversion > 0 ? best.key : null;
+    })(),
     prev: { leads: prevLeads, costPerLead: prevCpl },
     leadsDeltaPct: prevLeads ? Math.round(((totalLeads - prevLeads) / prevLeads) * 100) : null,
     costPerLeadDeltaPct: prevCpl && cpl ? Math.round(((cpl - prevCpl) / prevCpl) * 100) : null,
@@ -388,7 +392,7 @@ export const leadReport = asyncHandler(async (req, res) => {
       buckets: buckets.map((b) => ({ label: bucketLabel(b, size), start: b.start, end: b.end, total: b.total, byChannel: b.byChannel })),
       max: Math.max(1, ...buckets.map((b) => b.total)),
     },
-    insights: buildInsights({ channels, summary, health, credit }),
+    insights: buildInsights({ channels, summary, health, credit, lost: [...byKey.values()].reduce((s, r) => s + (r.lost || 0), 0) }),
   });
 });
 

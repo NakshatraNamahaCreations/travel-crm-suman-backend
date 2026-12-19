@@ -21,6 +21,7 @@
 import { resolveQuotationTheme, themeCss, readableOn, shade } from '../utils/quotationTheme.js';
 import { orgIdentity, orgBank } from './orgIdentity.js';
 import { sectionOn, dayIncluded, dayIncludedHtml, dayExtras, daySubtitleHtml, dayExtrasHtml } from './quotationOptions.js';
+import { priceSplit } from './quoteContent.js';
 
 /* ------------------------------ small helpers ------------------------------ */
 
@@ -74,7 +75,9 @@ export function quotationLuxuryHtml(q, org = null) {
 
   const price = q.pricing || {};
   const total = price.total || 0;
-  const perPerson = pax ? Math.round(total / pax) : 0;
+  // Per adult / per child figures that add up exactly to the total.
+  const split = priceSplit(q);
+  const perPerson = pax ? split.perAdult : 0;
 
   /* --------------------------- cover --------------------------- */
 
@@ -216,7 +219,7 @@ export function quotationLuxuryHtml(q, org = null) {
     <div class="ch-head"><span>The investment</span><h2>Your price</h2></div>
     <div class="price">
       <div class="price-sum">${inr(total)}</div>
-      <div class="price-sub">${perPerson ? `${inr(perPerson)} per person` : ''}${pax ? ` &middot; ${pax} travell${pax === 1 ? 'er' : 'ers'}` : ''}</div>
+      <div class="price-sub">${perPerson ? esc(split.text) : ''}${pax ? ` &middot; ${pax} travell${pax === 1 ? 'er' : 'ers'}` : ''}</div>
       ${lines.length > 1 ? `<table class="price-t">
         ${lines.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v < 0 ? '&minus; ' : ''}${inr(Math.abs(v))}</td></tr>`).join('')}
       </table>` : ''}

@@ -3,13 +3,13 @@ import { Query } from '../models/Query.js';
 import { Quote } from '../models/Quote.js';
 import { Booking } from '../models/Booking.js';
 import { Comment } from '../models/Comment.js';
+import { Installment } from '../models/Installment.js';
+import { istDayStart, notCancelledClause, allOf } from '../utils/moneyDue.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok } from '../utils/apiResponse.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
 import { ApiError } from '../utils/ApiError.js';
-
-// Statuses that represent a "won" sale.
-const WON = ['converted', 'on_trip', 'past'];
+import { WON, conversionPct as convPct, tripProfits, totalProfit } from '../utils/salesMetrics.js';
 
 function rangeFromQuery(q) {
   const now = new Date();
@@ -132,20 +132,22 @@ export const salesReport = asyncHandler(async (req, res) => {
   const f = salesFilters(req);
   const { after, before, queryMatch } = f;
 
-  const [leads, quotes, conversion, dropped, wonAgg] = await Promise.all([
+  const [leads, quotes, conversion, dropped, wonAgg, wonIds] = await Promise.all([
     Query.countDocuments(queryMatch),
     countQuotes(req, f),
     Query.countDocuments(and(queryMatch, { status: { $in: WON } })),
     Query.countDocuments(and(queryMatch, { status: 'dropped' })),
     Query.aggregate([
       { $match: and(queryMatch, { status: { $in: WON } }) },
-      { $group: { _id: null, revenue: { $sum: '$bookedAmount' }, profit: { $sum: '$profit' } } },
+      { $group: { _id: null, revenue: { $sum: '$bookedAmount' } } },
     ]),
+    Query.distinct('_id', and(queryMatch, { status: { $in: WON } })),
   ]);
 
   const revenue = wonAgg[0]?.revenue || 0;
-  const totalProfit = wonAgg[0]?.profit || 0;
-  const conversionPct = leads ? Math.round((conversion / leads) * 100) : 0;
+  // Profit is worked out live from the trip's bookings, the same way its Profit Report does.
+  const profitTotal = await totalProfit(wonIds);
+  const conversionPct = convPct(conversion, leads);
 
   const LIMIT = 500;
   const rows = await Query.find(queryMatch)
@@ -156,9 +158,12 @@ export const salesReport = asyncHandler(async (req, res) => {
     .sort('-createdAt')
     .limit(LIMIT);
 
+  // Only sold trips carry a profit; open leads show 0 like before.
+  const fin = await tripProfits(rows.filter((q) => WON.includes(q.status)).map((q) => q._id));
   const items = rows.map((q) => {
     const amount = q.bookedAmount || 0;
-    const profit = q.profit || 0;
+    const t = fin.get(String(q._id));
+    const profit = t ? t.profit : 0;
     return {
       _id: q._id,
       queryNumber: q.queryNumber,
@@ -174,13 +179,13 @@ export const salesReport = asyncHandler(async (req, res) => {
       amount,
       currency: q.currency || 'INR',
       profit,
-      profitPercent: amount ? Math.round((profit / amount) * 100) : 0,
+      profitPercent: t ? t.profitPct : 0,
     };
   });
 
   return ok(res, {
     range: { after, before },
-    summary: { revenue, leads, quotes, conversion, conversionPct, dropped, profit: totalProfit },
+    summary: { revenue, leads, quotes, conversion, conversionPct, dropped, profit: profitTotal },
     items,
     total: leads,
     truncated: leads > items.length,
@@ -217,7 +222,7 @@ export const salesBreakdown = asyncHandler(async (req, res) => {
       conversion: { $sum: { $cond: [isWon, 1, 0] } },
       dropped: { $sum: { $cond: [{ $eq: ['$status', 'dropped'] }, 1, 0] } },
       revenue: { $sum: { $cond: [isWon, { $ifNull: ['$bookedAmount', 0] }, 0] } },
-      profit: { $sum: { $cond: [isWon, { $ifNull: ['$profit', 0] }, 0] } },
+      wonIds: { $push: { $cond: [isWon, '$_id', '$$REMOVE'] } },
     },
   });
 
@@ -227,6 +232,10 @@ export const salesBreakdown = asyncHandler(async (req, res) => {
   quotePipe.push({ $group: { _id: `$q.${g.field}`, quotes: { $sum: 1 } } });
 
   const [qRows, quoteRows] = await Promise.all([Query.aggregate(qPipe), Quote.aggregate(quotePipe)]);
+
+  // Profit per group from the same per-trip figure the Profit Report shows.
+  const fin = await tripProfits(qRows.flatMap((r) => r.wonIds || []));
+  for (const r of qRows) r.profit = (r.wonIds || []).reduce((s, id) => s + (fin.get(String(id))?.profit || 0), 0);
 
   const buckets = new Map();
   const key = (id) => (id ? String(id) : '');
@@ -254,7 +263,7 @@ export const salesBreakdown = asyncHandler(async (req, res) => {
         leads: r.leads,
         quotes: r.quotes,
         conversion: r.conversion,
-        conversionPct: r.leads ? Math.round((r.conversion / r.leads) * 100) : 0,
+        conversionPct: convPct(r.conversion, r.leads),
         dropped: r.dropped,
         revenue,
         profit,
@@ -272,26 +281,28 @@ export const salesBreakdown = asyncHandler(async (req, res) => {
 async function computeSales(range, scope, quoteScope = {}) {
   const inRange = { createdAt: rangeObj(range) };
   const baseQ = { ...inRange, ...scope };
-  const [leads, quotes, conversion, wonAgg] = await Promise.all([
+  const [leads, quotes, conversion, wonAgg, wonIds] = await Promise.all([
     Query.countDocuments(baseQ),
     Quote.countDocuments({ ...inRange, ...quoteScope }),
     Query.countDocuments({ ...baseQ, status: { $in: WON } }),
     Query.aggregate([
       { $match: { ...baseQ, status: { $in: WON } } },
-      { $group: { _id: null, revenue: { $sum: '$bookedAmount' }, profit: { $sum: '$profit' } } },
+      { $group: { _id: null, revenue: { $sum: '$bookedAmount' } } },
     ]),
+    Query.distinct('_id', { ...baseQ, status: { $in: WON } }),
   ]);
   return {
     revenue: wonAgg[0]?.revenue || 0,
-    profit: wonAgg[0]?.profit || 0,
+    profit: await totalProfit(wonIds),
     leads,
     quotes,
     conversion,
-    conversionPct: leads ? Math.round((conversion / leads) * 100) : 0,
+    conversionPct: convPct(conversion, leads),
   };
 }
 
-const HAS_BALANCE = { $expr: { $gt: [{ $subtract: ['$totalAmount', '$paidAmount'] }, 0] } };
+// Money still owed on a live (not cancelled) booking.
+const HAS_BALANCE = { status: { $ne: 'cancelled' }, $expr: { $gt: [{ $subtract: ['$totalAmount', '$paidAmount'] }, 0] } };
 
 async function dueAgg(match) {
   const r = await Booking.aggregate([
@@ -299,6 +310,30 @@ async function dueAgg(match) {
     { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: { $subtract: ['$totalAmount', '$paidAmount'] } } } },
   ]);
   return { count: r[0]?.count || 0, amount: Math.round(r[0]?.amount || 0) };
+}
+
+// Unpaid incoming instalments by due date (India days) — the same rule as
+// Accounting > Incoming Payments: overdue = not paid and due before today.
+async function instalmentDue(user) {
+  const base = allOf(
+    { direction: 'incoming', paid: { $ne: true } },
+    ownScope(user, ['createdBy']),
+    await notCancelledClause(),
+  );
+  const sum = async (dueDate) => {
+    const r = await Installment.aggregate([
+      { $match: { ...base, dueDate } },
+      { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: { $subtract: ['$amount', { $ifNull: ['$paidAmount', 0] }] } } } },
+    ]);
+    return { count: r[0]?.count || 0, amount: Math.round(r[0]?.amount || 0) };
+  };
+  const today = istDayStart(0);
+  const [overdue, dueToday, week] = await Promise.all([
+    sum({ $lt: today }),
+    sum({ $gte: today, $lt: istDayStart(1) }),
+    sum({ $gte: today, $lt: istDayStart(7) }), // today + next 6 days
+  ]);
+  return { overdue, today: dueToday, week };
 }
 
 // GET /api/reports/dashboard
@@ -323,7 +358,7 @@ export const dashboard = asyncHandler(async (req, res) => {
     fToday, fYesterday, fNext7,
     startToday, startYesterday, startNext7,
     endToday, endTomorrow, endPrev7,
-    dueToday, dueYesterday,
+    dueIncoming,
     liveDue, endedYestDue, starts7Due,
   ] = await Promise.all([
     computeSales(dayRange(0), scope, ownQuote),
@@ -338,8 +373,7 @@ export const dashboard = asyncHandler(async (req, res) => {
     Booking.countDocuments({ ...endStatus, ...ownQ, endDate: rangeObj(dayRange(0)) }),
     Booking.countDocuments({ ...endStatus, ...ownQ, endDate: rangeObj(dayRange(1)) }),
     Booking.countDocuments({ ...endStatus, ...ownQ, endDate: rangeObj(spanRange(-7, -1)) }),
-    dueAgg({ ...ownQ, startDate: rangeObj(dayRange(0)) }),
-    dueAgg({ ...ownQ, startDate: rangeObj(dayRange(-1)) }),
+    instalmentDue(req.user),
     dueAgg({ ...ownQ, startDate: { $lte: now }, endDate: { $gte: now } }),
     dueAgg({ ...ownQ, endDate: rangeObj(dayRange(-1)) }),
     dueAgg({ ...ownQ, startDate: rangeObj(spanRange(0, 7)) }),
@@ -348,7 +382,7 @@ export const dashboard = asyncHandler(async (req, res) => {
   return ok(res, {
     salesStats: { today: salesToday, week: salesWeek, month: salesMonth },
     followups: { today: fToday, yesterday: fYesterday, next7: fNext7 },
-    payments: { dueIncoming: { today: dueToday, yesterday: dueYesterday } },
+    payments: { dueIncoming },
     tripsStarting: { today: startToday, yesterday: startYesterday, next7: startNext7 },
     tripsEnding: { today: endToday, tomorrow: endTomorrow, prev7: endPrev7 },
     liveDuePayments: { live: liveDue, endedYesterday: endedYestDue, starts7: starts7Due },
@@ -445,16 +479,6 @@ export const tripsReport = asyncHandler(async (req, res) => {
 
 /* ---------------------- trip check-in / check-out report ---------------------- */
 
-// Estimate supplier (booking) cost + tax for a booking from its cost snapshot.
-function bookingFinance(b) {
-  const pkg = b.totalAmount || 0;
-  const cost = (b.costItems || []).reduce((s, it) => s + (Number(it.amount) || 0), 0);
-  const tax = b.quote?.pricing?.tax || 0;
-  const bookings = Math.round(cost);
-  const profit = Math.round(pkg - bookings - tax);
-  return { pkg, tax: Math.round(tax), bookings, profit, profitPct: pkg ? Math.round((profit / pkg) * 1000) / 10 : 0 };
-}
-
 // GET /api/reports/trip-check-in-out?direction=checkout|checkin&after=&before=
 export const tripCheckInOutReport = asyncHandler(async (req, res) => {
   const direction = req.query.direction === 'checkin' ? 'checkin' : 'checkout';
@@ -467,8 +491,10 @@ export const tripCheckInOutReport = asyncHandler(async (req, res) => {
     .sort(dateField)
     .limit(500);
 
+  // Package, bookings, tax and profit from the shared trip profit (same as the Profit Report).
+  const finByTrip = await tripProfits(rows.map((b) => b.query));
   const items = rows.map((b) => {
-    const fin = bookingFinance(b);
+    const fin = finByTrip.get(String(b.query)) || { pkg: 0, tax: 0, bookings: 0, profit: 0, profitPct: 0 };
     return {
       _id: b._id,
       bookingNumber: b.bookingNumber,

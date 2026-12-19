@@ -234,7 +234,10 @@ export const createQuery = asyncHandler(async (req, res) => {
   // Whether the agent picked an owner matters to routing: an explicit choice is a decision and
   // must not be overridden, while the default (whoever typed it in) is just a placeholder that
   // the assignment rules are allowed to replace.
-  const ownerChosen = !!req.body.owner;
+  // The form fills in the logged-in user by default; for an admin or manager (who are not in
+  // the rotation) that is the placeholder, not a choice, so the rules still route the lead.
+  const selfDefault = String(req.body.owner || '') === String(req.user._id) && ['admin', 'manager'].includes(req.user.role);
+  const ownerChosen = !!req.body.owner && !selfDefault;
   const payload = {
     ...req.body,
     createdBy: req.user._id,

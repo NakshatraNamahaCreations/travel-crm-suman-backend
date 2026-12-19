@@ -4,6 +4,7 @@ import { Query } from '../models/Query.js';
 import { Hotel } from '../models/Hotel.js';
 import { OrgProfile } from '../models/OrgProfile.js';
 import { voucherHtml } from '../pdf/voucherHtml.js';
+import { hotelAddressOf, hotelPhoneOf } from '../pdf/voucherData.js';
 import { htmlToPdf } from '../pdf/renderPdf.js';
 import { docFileName } from '../utils/docFileName.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -79,10 +80,56 @@ function rowsFromQuote(pkg, startDate) {
     const detail = (t.items || []).map((it) => `${it.qty || 1}× ${it.type || 'Service'}`).join(', ');
     const dayNo = (Array.isArray(t.days) && t.days[0]) || t.day || i + 1;
     const checkIn = startDate ? addDays(startDate, dayNo - 1) : null;
+    // A cab kept for several days stays one line (one supplier, one price) but
+    // carries every day it runs, so the trip shows the full duty range.
+    const days = (Array.isArray(t.days) && t.days.length ? [...new Set(t.days)] : [dayNo]).sort((a, b) => a - b);
     return {
-      kind: 'operational', name: t.serviceLocation || t.serviceType || `Day ${dayNo} Service`,
-      detail: [t.serviceType, detail].filter(Boolean).join(' — '), day: dayNo, checkIn, price, order: i,
+      kind: 'operational', source: 'transport', name: t.serviceLocation || t.serviceType || `Day ${dayNo} Service`,
+      detail: [t.serviceType, detail].filter(Boolean).join(' — '), day: dayNo, days, checkIn, price, order: i,
     };
+  });
+
+  // Day number of a calendar date within the trip (null when it can't be placed).
+  const dayOfDate = (d) => {
+    if (!d || !startDate) return null;
+    const n = Math.round((new Date(d) - new Date(startDate)) / 86400000) + 1;
+    return n >= 1 ? n : null;
+  };
+  const itemsTotal = (items) => (items || []).reduce((s, it) => s + (it.amount || (it.qty || 0) * (it.rate || 0)), 0);
+
+  // Activities / tickets are charged in the quote, so they are booked too.
+  (pkg.activities || []).forEach((a) => {
+    const days = (Array.isArray(a.days) && a.days.length ? [...new Set(a.days)] : [1]).sort((x, y) => x - y);
+    const tickets = (a.items || []).map((it) => `${it.qty || 1} ${it.type || 'Ticket'}`).join(', ');
+    operational.push({
+      kind: 'operational', source: 'activity', name: a.name || a.ticketType || 'Activity',
+      detail: [a.ticketType || 'Activity', tickets].filter(Boolean).join(' — '),
+      day: days[0], days, checkIn: startDate ? addDays(startDate, days[0] - 1) : null,
+      price: Math.round(itemsTotal(a.items)), order: operational.length,
+    });
+  });
+
+  // Hotel special inclusions ("Other Special Inclusions": candle-light dinner at a hotel…).
+  (pkg.inclusions || []).forEach((inc) => {
+    const day = inc.night || null;
+    operational.push({
+      kind: 'operational', source: 'inclusion', name: inc.service || 'Special inclusion',
+      detail: [inc.hotelName ? `Inclusion at ${inc.hotelName}` : 'Special inclusion', inc.comments].filter(Boolean).join(' — '),
+      day, days: day ? [day] : [], checkIn: day && startDate ? addDays(startDate, day - 1) : null,
+      price: Math.round(inc.price || 0), order: operational.length,
+    });
+  });
+
+  // "Any other special service for this trip" (Shikara ride, off-road dinner…):
+  // booked on its own date like any other service.
+  (pkg.extras || []).forEach((e) => {
+    const day = dayOfDate(e.date);
+    operational.push({
+      kind: 'operational', source: 'extra', name: e.label || 'Special service',
+      detail: ['Special service', e.comments].filter(Boolean).join(' — '),
+      day, days: day ? [day] : [], checkIn: e.date ? new Date(e.date) : null,
+      price: Math.round(e.price || 0), order: operational.length,
+    });
   });
 
   const flights = (pkg.flights || []).map((f, i) => ({
@@ -143,6 +190,27 @@ const fingerprint = (r) => JSON.stringify({
 const describe = (kind, r) => (kind === 'hotel'
   ? `${r.name}${r.roomType ? `, ${r.rooms || 1} ${r.roomType}` : ''}${r.mealPlan ? ` (${r.mealPlan})` : ''}, ${dkey(r.checkIn)} to ${dkey(r.checkOut)}, INR ${Math.round(r.price || 0).toLocaleString('en-IN')}`
   : `${r.name}${r.detail ? ` — ${r.detail}` : ''}, INR ${Math.round(r.price || 0).toLocaleString('en-IN')}`);
+const needsBackfill = (current, desired) => (desired.source && current.source !== desired.source)
+  || JSON.stringify([...(current.days || [])]) !== JSON.stringify(desired.days || []);
+
+/**
+ * Lines the quote package calls for that the trip has no booking line for
+ * (matched by slot, like the re-sync). Pure: takes the package, the trip start
+ * and the trip's existing ServiceBooking rows (any status).
+ */
+export function missingServiceLines(pkg, startDate, existing) {
+  if (!pkg) return [];
+  const byKind = rowsFromQuote(pkg, startDate);
+  const missing = [];
+  for (const kind of SERVICE_BOOKING_KINDS) {
+    const have = new Set(withOccurrence(kind, (existing || []).filter((r) => r.kind === kind)).map((h) => h.key));
+    for (const { key, row } of withOccurrence(kind, byKind[kind] || [])) {
+      if (!have.has(key)) missing.push({ kind, name: row.name, day: row.day ?? null, price: Math.round(row.price || 0) });
+    }
+  }
+  return missing;
+}
+
 // A line nobody has started on, paid for or vouchered can be rewritten silently.
 const untouched = (r) => r.status === 'initialized' && !(r.amountPaid > 0) && !r.confirmationNumber && !r.voucherGeneratedAt;
 
@@ -178,7 +246,16 @@ export async function resyncServiceBookings(queryId, quoteId, userId) {
         continue;
       }
       kept.add(key);
-      if (fingerprint(current) === fingerprint(desired)) continue;
+      if (fingerprint(current) === fingerprint(desired)) {
+        // Lines made before days/source were stored get them filled in quietly.
+        if (needsBackfill(current, desired)) {
+          current.days = desired.days || [];
+          current.source = desired.source;
+          // eslint-disable-next-line no-await-in-loop
+          await current.save();
+        }
+        continue;
+      }
       if (untouched(current)) {
         Object.assign(current, desired, { quote: quoteId });
         summary.updated += 1;
@@ -217,6 +294,22 @@ export const generateServiceBookings = asyncHandler(async (req, res) => {
   const createdRows = await autoGenerateServiceBookings(queryId, quoteId, req.user?._id, kinds);
   if (!createdRows.length && !kind) throw ApiError.badRequest('Quote has no package to generate from');
   return created(res, createdRows);
+});
+
+// POST /api/service-bookings/resync  { query, quote }
+// Brings the trip's lines in step with its converted quote on demand — adds
+// what is missing (e.g. special services on trips converted before they were
+// booked), rewrites untouched lines and flags worked ones. Same rules as the
+// automatic re-sync after a converted quote is edited.
+export const resyncServiceBookingsNow = asyncHandler(async (req, res) => {
+  const { query: queryId, quote: quoteId } = req.body;
+  if (!queryId || !quoteId) throw ApiError.badRequest('query and quote are required');
+  const quote = await Quote.findById(quoteId).select('query status');
+  if (!quote || String(quote.query) !== String(queryId)) throw ApiError.notFound('Quote not found for this trip');
+  if (quote.status !== 'accepted') throw ApiError.badRequest('Only the converted quote can be synced to bookings');
+  const summary = await resyncServiceBookings(queryId, quoteId, req.user?._id);
+  if (!summary) throw ApiError.badRequest('Quote has no package to sync from');
+  return ok(res, summary);
 });
 
 // PATCH /api/service-bookings/:id  — status / price / tag / comment / detail / nightRates / occupancy
@@ -270,8 +363,10 @@ export const generateHotelVoucher = asyncHandler(async (req, res) => {
 
   const [org, hotel] = await Promise.all([
     OrgProfile.getFor(req.organizationId).catch(() => null),
-    row.hotelRef ? Hotel.findById(row.hotelRef).select('address checkIn checkOut') : null,
+    row.hotelRef ? Hotel.findById(row.hotelRef).select('address location phones contacts checkIn checkOut') : null,
   ]);
+  const address = hotelAddressOf(hotel) || row.city || '';
+  const phone = hotelPhoneOf(hotel);
 
   const count = Math.max(1, row.nightRates?.length || row.nights?.length || 1);
   const syntheticQuote = {
@@ -293,7 +388,7 @@ export const generateHotelVoucher = asyncHandler(async (req, res) => {
     options: {
       prices: !!prices, removeBranding: !!removeBranding,
       confirmationNumber: confirmationNumber || '', voucherContact: voucherContact || '', voucherNotes: voucherNotes || '',
-      hotelAddress: hotel?.address || '', hotelCheckInTime: hotel?.checkIn || '', hotelCheckOutTime: hotel?.checkOut || '',
+      hotelAddress: address, hotelPhone: phone, hotelCheckInTime: hotel?.checkIn || '', hotelCheckOutTime: hotel?.checkOut || '',
     },
   });
 
@@ -313,6 +408,6 @@ export const generateHotelVoucher = asyncHandler(async (req, res) => {
 export const getHotelVoucherInfo = asyncHandler(async (req, res) => {
   const row = await ServiceBooking.findById(req.params.id).select('hotelRef name city');
   if (!row) throw ApiError.notFound('Service booking not found');
-  const hotel = row.hotelRef ? await Hotel.findById(row.hotelRef).select('address checkIn checkOut') : null;
-  return ok(res, { hotelId: row.hotelRef || null, address: hotel?.address || row.city || '', checkIn: hotel?.checkIn || '', checkOut: hotel?.checkOut || '' });
+  const hotel = row.hotelRef ? await Hotel.findById(row.hotelRef).select('address location phones contacts checkIn checkOut') : null;
+  return ok(res, { hotelId: row.hotelRef || null, address: hotelAddressOf(hotel) || row.city || '', phone: hotelPhoneOf(hotel), checkIn: hotel?.checkIn || '', checkOut: hotel?.checkOut || '' });
 });

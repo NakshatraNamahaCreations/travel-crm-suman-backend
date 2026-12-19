@@ -162,3 +162,27 @@ export const CLASSIFICATION_ORDER = [
   { test: 'Came from another website', channel: 'referral' },
   { test: 'None of the above', channel: 'direct' },
 ];
+
+/**
+ * The channel a lead's Source (the dropdown an agent picks from) points to, by its name: a lead
+ * typed in by hand with Source "Google Ads" belongs on the Google Ads card, not in Direct.
+ * First match wins, so "Google Search (SEO)" is organic before "Google" reads as paid.
+ * Used by Lead Sources (in Mongo) and by lead assignment (in JS), so both read a Source alike.
+ */
+export const SOURCE_NAME_CHANNELS = [
+  ['seo|organic|google search|search engine', 'organic'],
+  ['google|adwords|gads|ppc', 'google_ads'],
+  ['facebook|instagram|meta|\\bfb\\b|\\big\\b|insta', 'meta_ads'],
+  ['blog', 'blog'],
+  ['referr|partner|influencer|affiliate|b2b|agent', 'referral'],
+  ['whats ?app|sms|walk|offline|flyer|hoarding|qr|phone|call|email|newsletter', 'offline'],
+  ['sheet|excel|import|csv', 'import'],
+];
+
+/** Channel for a Source name, or null when none fits. */
+export function channelFromSourceName(name) {
+  const n = String(name || '');
+  if (!n) return null;
+  const hit = SOURCE_NAME_CHANNELS.find(([re]) => new RegExp(re, 'i').test(n));
+  return hit ? hit[1] : null;
+}

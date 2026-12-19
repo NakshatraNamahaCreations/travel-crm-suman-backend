@@ -153,14 +153,14 @@ export function isAfterHours(now, hours = {}) {
 }
 
 /** A rep can take this lead right now. Returns the blocking reason instead of a bare false so
- *  the decision can explain itself. */
-function availability(rep, { afterHours }) {
+ *  the decision can explain itself. `dayOnly` holds night-shift people back during office
+ *  hours, so the day team keeps its turns. */
+function availability(rep, { dayOnly = false } = {}) {
   if (rep.acceptsLeads === false) return 'is switched off for new leads';
   if (rep.awayUntil && new Date(rep.awayUntil).getTime() > Date.now()) {
     return rep.awayReason ? 'is away (' + rep.awayReason + ')' : 'is away';
   }
-  // Night shifts and office hours no longer hold anyone back: every lead is handed out the
-  // moment it arrives, day or night, to whoever is switched on and under their limit.
+  if (dayOnly && rep.nightShift) return 'is on the night shift';
   const cap = Number(rep.capacity) || 0;
   if (cap > 0 && (Number(rep.openLeads) || 0) >= cap) {
     return 'has reached the daily limit (' + rep.openLeads + ' of ' + cap + ')';
@@ -225,15 +225,23 @@ export function decideAssignment({
     return out({ unassignedReason: 'auto_off' });
   }
 
-  // Leads are assigned straight away at any hour: no holding until morning, no night roster.
-  const nightPool = false;
+  // Office hours are read in India time (OFFICE_TZ). In hours, night-shift people are held back
+  // so the day team takes the lead. After hours with "Send to the night shift" the night shift
+  // takes it. Leads are never held till morning any more, so "Hold" and "Assign now" both send
+  // an after-hours lead to the usual group straight away.
+  const afterHours = isAfterHours(now, settings.hours);
+  const nightPool = afterHours && settings.afterHours?.mode === 'night_shift';
+  const dayOnly = !afterHours;
+  if (afterHours) {
+    reasons.push('Arrived outside office hours (' + (settings.hours?.start || '09:00') + '–' + (settings.hours?.end || '20:00') + ' India time).');
+  }
 
   // A guest who has enquired before goes back to the person who already knows them, ahead of
   // any rule: continuity is worth more than an even spread.
   if (settings.fairness?.repeatToSameRep && previousOwner) {
     const prev = reps.find((r) => str(r._id) === str(previousOwner) && onFloor(r));
     if (prev) {
-      const blocked = availability(prev, { afterHours: nightPool });
+      const blocked = availability(prev, { dayOnly });
       if (!blocked) {
         reasons.push('Returning guest — back to ' + prev.name + ', who handled them before.');
         return out({ assignee: prev, method: 'direct', slaMinutes: settings.sla?.firstCallMinutes ?? null });
@@ -265,36 +273,56 @@ export function decideAssignment({
   // A rule like "Meta leads to the calling team" describes who works those leads during the
   // day; at 22:15 the calling team is at home, and intersecting the two sets would leave the
   // lead unassigned with its SLA clock already running.
-  let pool;
-  if (nightPool) {
-    pool = reps.filter((r) => r.nightShift && onFloor(r));
-    if (!pool.length) {
-      // Falling back to the day team here would assign a lead to someone asleep and then
-      // escalate it against them, so it waits instead.
-      reasons.push('Nobody is on the night shift, so the lead waits for the morning.');
-      return out({ unassignedReason: 'no_night_shift', rule: matched, ruleId: str(matched._id) });
-    }
-    reasons.push('Out of hours, so the night shift takes it instead of ' + (matched.targetLabel || 'the usual group') + '.');
-  } else if (matched.targetType === 'user' && matched.targetUsers?.length) {
+  const floor = reps.filter(onFloor);
+  let targetPool = floor;
+  if (matched.targetType === 'user' && matched.targetUsers?.length) {
     const wanted = idList(matched.targetUsers);
-    pool = reps.filter((r) => wanted.includes(str(r._id)));
+    targetPool = reps.filter((r) => wanted.includes(str(r._id)));
   } else if (matched.targetType === 'team' && matched.targetTeam) {
-    pool = reps.filter((r) => str(r.team) === str(matched.targetTeam) && onFloor(r));
-  } else {
-    pool = reps.filter(onFloor);
+    targetPool = reps.filter((r) => str(r.team) === str(matched.targetTeam) && onFloor(r));
   }
+  const targetName = matched.targetLabel || 'the target group';
 
-  const available = [];
-  for (const rep of pool) {
-    const blocked = availability(rep, { afterHours: nightPool });
-    if (blocked) {
-      if (settings.fairness?.explainSkips !== false) reasons.push('Skipped ' + rep.name + ': ' + blocked + '.');
+  // Who in a pool can take it now. In office hours, when only night-shift people are free,
+  // one of them takes it rather than the lead sitting with nobody.
+  const explain = settings.fairness?.explainSkips !== false;
+  const free = (pool) => {
+    const ok = [];
+    for (const rep of pool) {
+      const blocked = availability(rep, { dayOnly });
+      if (!blocked) ok.push(rep);
+      else if (explain) reasons.push('Skipped ' + rep.name + ': ' + blocked + '.');
+    }
+    if (!ok.length && dayOnly) {
+      const night = pool.filter((r) => r.nightShift && !availability(r));
+      if (night.length) {
+        reasons.push('Only night-shift staff are free, so one of them takes it rather than leaving it unassigned.');
+        return night;
+      }
+    }
+    return ok;
+  };
+
+  let available = [];
+  let poolLabel = targetName;
+  if (nightPool) {
+    const night = floor.filter((r) => r.nightShift && !availability(r));
+    if (night.length) {
+      available = night;
+      poolLabel = 'the night shift';
+      reasons.push('Out of hours, so the night shift takes it instead of ' + targetName + '.');
     } else {
-      available.push(rep);
+      reasons.push('Out of hours, but nobody on the night shift is free, so it goes to ' + targetName + ' to call first thing.');
     }
   }
-
-  const poolLabel = nightPool ? 'the night shift' : matched.targetLabel || 'the target group';
+  if (!available.length) available = free(targetPool);
+  // Nobody in the rule's group: the whole sales team, as the catch-all rule would, before
+  // anyone is left without a lead owner.
+  if (!available.length && targetPool !== floor) {
+    reasons.push('Nobody in ' + targetName + ' is free, so the whole sales team is tried.');
+    available = free(floor);
+    poolLabel = 'the sales team';
+  }
   if (!available.length) {
     reasons.push('Nobody in ' + poolLabel + ' is available, so the manager is alerted.');
     return out({ unassignedReason: 'nobody_available', rule: matched, ruleId: str(matched._id) });

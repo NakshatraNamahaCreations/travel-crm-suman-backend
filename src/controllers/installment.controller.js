@@ -19,22 +19,12 @@ import { ownScope, applyScope } from '../utils/ownScope.js';
 import { Query } from '../models/Query.js';
 import { autoSendTemplate } from '../utils/autoWhatsapp.js';
 import { logActivity } from './activity.controller.js';
+import { istDayStart, istDayEnd, notCancelledClause, allOf } from '../utils/moneyDue.js';
 
-function todayStart() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-function todayEnd() {
-  const d = new Date();
-  d.setHours(23, 59, 59, 999);
-  return d;
-}
-function daysAgo(n) {
-  const d = todayStart();
-  d.setDate(d.getDate() - n);
-  return d;
-}
+// India days, so "overdue" flips at midnight IST even on a UTC server.
+const todayStart = () => istDayStart(0);
+const todayEnd = () => istDayEnd(0);
+const daysAgo = (n) => istDayStart(-n);
 
 // Recompute a booking's paidAmount from its customer payments.
 async function syncBookingPaid(bookingId) {
@@ -111,9 +101,10 @@ export const listInstallments = asyncHandler(async (req, res) => {
 
   // Global ledger is scoped to the caller's own records for non-admin roles;
   // per-trip views (query/booking param) inherit the trip's visibility.
+  // The ledger also leaves out unpaid instalments of cancelled trips.
   const scoped = (req.query.query || req.query.booking)
     ? filter
-    : applyScope(filter, ownScope(req.user, ['createdBy']));
+    : allOf(filter, ownScope(req.user, ['createdBy']), await notCancelledClause());
   const total = await Installment.countDocuments(scoped);
   const meta = paginate(req.query, total);
   const items = await Installment.find(scoped).sort('dueDate').skip(meta.skip).limit(meta.limit).populate('verifiedBy', 'name');
@@ -149,9 +140,11 @@ export const accountOptions = asyncHandler(async (req, res) => {
 // GET /api/installments/summary?direction=  — counts per tab
 export const installmentSummary = asyncHandler(async (req, res) => {
   const base = req.query.direction ? { direction: req.query.direction } : {};
+  // Same scope and cancelled-trip rule as the list, so the tab counts match it.
+  const extra = [ownScope(req.user, ['createdBy']), await notCancelledClause()];
   const tabs = ['upcoming', 'past7', 'unverified', 'paid', 'overdue', 'all'];
   const entries = await Promise.all(
-    tabs.map((t) => Installment.countDocuments({ ...base, ...tabFilter(t) }).then((c) => [t, c]))
+    tabs.map((t) => Installment.countDocuments(allOf({ ...base, ...tabFilter(t) }, ...extra)).then((c) => [t, c]))
   );
   return ok(res, Object.fromEntries(entries));
 });
@@ -225,24 +218,90 @@ async function splitRemainder(inst, userId) {
   }
 }
 
+const r2 =(n) => Math.round((Number(n) || 0) * 100) / 100;
+const inr = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+
 /**
- * The amount a payment against this instalment may record: more than nothing, and no more than
- * the instalment asks for. Anything over it (₹9,99,999 against a ₹45,825 instalment) is a typo
- * that would mark the trip paid many times over; money beyond one instalment is recorded
- * against the next one. A blank amount means "the full instalment".
+ * What the guest still owes on the booking: its total less every customer payment already
+ * logged (verified or waiting for verification). `exceptPayment` leaves out the payment being
+ * edited. Null when there is no booking total to check against.
  */
-function checkedPaidAmount(raw, inst) {
-  const due = Math.round((Number(inst.amount) || 0) * 100) / 100;
+export async function bookingBalance(inst, exceptPayment) {
+  if (inst.direction !== 'incoming' || !inst.booking) return null;
+  const b = await Booking.findById(inst.booking).select('totalAmount').lean();
+  const total = r2(b?.totalAmount);
+  if (!(total > 0)) return null;
+  const match = { booking: b._id, party: 'customer' };
+  if (exceptPayment) match._id = { $ne: exceptPayment };
+  const rows = await Payment.aggregate([{ $match: match }, { $group: { _id: null, total: { $sum: '$amount' } } }]);
+  const paid = r2(rows[0]?.total);
+  return { total, paid, balanceDue: Math.max(0, r2(total - paid)) };
+}
+
+/**
+ * The amount a payment may record: more than 0, and for a customer payment no more than the
+ * balance still due on the booking (₹99,999 typed against a ₹46,400 trip is a typo). More than
+ * that only when the user ticks "Advance / excess received" and gives a reason. Supplier
+ * payments stay capped at the instalment. A blank amount means "the full instalment".
+ */
+async function checkedPaidAmount(raw, inst, body = {}, exceptPayment) {
+  const due = r2(inst.amount);
   if (raw === undefined || raw === null || raw === '') return due;
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) throw ApiError.badRequest('Enter the amount received — it must be more than 0');
-  if (due > 0 && n > due + 0.5) {
-    throw ApiError.badRequest(
-      `₹${Math.round(n).toLocaleString('en-IN')} is more than this instalment (₹${Math.round(due).toLocaleString('en-IN')}). Record the extra against the next instalment.`
-    );
+  const excessOk = body.excess === true && String(body.excessReason || '').trim().length >= 3;
+  const bal = await bookingBalance(inst, exceptPayment);
+  if (bal) {
+    if (n > bal.balanceDue + 0.5 && !excessOk) {
+      throw new ApiError(422,
+        `${inr(n)} is more than the balance due on this booking (${inr(bal.balanceDue)}). Tick "Advance / excess received" and give a reason to record it anyway.`);
+    }
+  } else if (due > 0 && n > due + 0.5 && !(excessOk && inst.direction === 'incoming')) {
+    throw new ApiError(422, `${inr(n)} is more than this instalment (${inr(due)}). Record the extra against the next instalment.`);
   }
-  return Math.round(n * 100) / 100;
+  return r2(n);
 }
+
+// A customer payment above its instalment pays the next open instalments of the booking
+// (earliest due first): they shrink, or go once fully covered. Any money left after that is
+// an advance / excess the user confirmed.
+async function absorbExcess(inst) {
+  let extra = r2((inst.paidAmount || 0) - (inst.amount || 0));
+  if (extra <= 0 || inst.direction !== 'incoming') return;
+  inst.amount = inst.paidAmount;
+  if (!inst.booking) return;
+  const open = await Installment.find({
+    booking: inst.booking, direction: 'incoming', paid: { $ne: true }, _id: { $ne: inst._id },
+  }).sort('dueDate');
+  for (const o of open) {
+    if (extra <= 0) break;
+    const take = Math.min(extra, o.amount || 0);
+    extra = r2(extra - take);
+    if (take >= (o.amount || 0)) {
+      // eslint-disable-next-line no-await-in-loop
+      await Installment.deleteOne({ _id: o._id });
+    } else {
+      o.amount = r2(o.amount - take);
+      // eslint-disable-next-line no-await-in-loop
+      await o.save();
+    }
+  }
+}
+
+// Note on the instalment when the user confirmed an advance / excess amount.
+function noteExcess(inst, body, userId) {
+  if (body.excess === true && String(body.excessReason || '').trim()) {
+    inst.comments.push({ body: `Advance / excess received: ${String(body.excessReason).trim()}`, createdBy: userId });
+  }
+}
+
+// GET /api/installments/:id/balance — what the Log Payment form may accept.
+export const paymentBalance = asyncHandler(async (req, res) => {
+  const inst = await Installment.findById(req.params.id);
+  if (!inst) throw ApiError.notFound('Installment not found');
+  const bal = await bookingBalance(inst, inst.paid ? inst.payment : undefined);
+  return ok(res, { instalment: r2(inst.amount), ...(bal || { total: null, paid: null, balanceDue: null }) });
+});
 
 // POST /api/installments/:id/log-payment
 export const logPayment = asyncHandler(async (req, res) => {
@@ -250,7 +309,7 @@ export const logPayment = asyncHandler(async (req, res) => {
   if (!inst) throw ApiError.notFound('Installment not found');
 
   if (inst.paid) throw ApiError.badRequest('A payment is already logged for this instalment — edit it instead');
-  const paidAmount = checkedPaidAmount(req.body.paidAmount, inst);
+  const paidAmount = await checkedPaidAmount(req.body.paidAmount, inst, req.body);
   inst.paid = true;
   // Every logged payment awaits a second check: only an admin can verify it
   // (PATCH /:id/verify), and until then it shows as Pending Verification.
@@ -283,6 +342,8 @@ export const logPayment = asyncHandler(async (req, res) => {
     createdBy: req.user._id,
   });
   inst.payment = payment._id;
+  noteExcess(inst, req.body, req.user._id);
+  await absorbExcess(inst);
   await splitRemainder(inst, req.user._id);
   await inst.save();
 
@@ -319,7 +380,10 @@ export const editPayment = asyncHandler(async (req, res) => {
   if (!inst) throw ApiError.notFound('Installment not found');
   if (!inst.paid) throw ApiError.badRequest('No payment logged for this instalment yet');
 
-  if (req.body.paidAmount != null && req.body.paidAmount !== '') inst.paidAmount = checkedPaidAmount(req.body.paidAmount, inst);
+  if (req.body.paidAmount != null && req.body.paidAmount !== '') {
+    inst.paidAmount = await checkedPaidAmount(req.body.paidAmount, inst, req.body, inst.payment);
+    noteExcess(inst, req.body, req.user._id);
+  }
   if (req.body.paidOn) inst.paidOn = new Date(req.body.paidOn);
   if (req.body.reference !== undefined) inst.reference = req.body.reference;
   if (req.body.debitAccount) inst.debitAccount = req.body.debitAccount;
@@ -339,7 +403,9 @@ export const editPayment = asyncHandler(async (req, res) => {
     });
   }
   // If the corrected paid amount is below the instalment's due amount, the
-  // balance becomes a new open instalment (same as a fresh partial payment).
+  // balance becomes a new open instalment (same as a fresh partial payment);
+  // above it, the extra pays the next open instalments.
+  await absorbExcess(inst);
   await splitRemainder(inst, req.user._id);
   await inst.save();
   if (inst.direction === 'incoming') await syncBookingPaid(inst.booking);

@@ -30,7 +30,10 @@ export function voucherHtml(quote, { org = null, type = 'trip', options = {} } =
     driver = null, // { name, phone, vehicle, vehicleNumber, notes } from the booking
     // Per-stay hotel confirmation voucher extras (Bookings > Hotel Check-Ins "Generate").
     confirmationNumber = '', voucherContact = '', voucherNotes = '',
-    hotelAddress = '', hotelCheckInTime = '', hotelCheckOutTime = '',
+    hotelAddress = '', hotelCheckInTime = '', hotelCheckOutTime = '', hotelPhone = '',
+    // From voucherExtrasFor(): per-stay confirmation no. / address / phone, booking balance,
+    // and the trip's arrival / departure details.
+    hotelDetails = [], balance: balanceOpt = null, arrival = null, departure = null,
   } = options;
   const q = quote.query || {};
   const pkg = pkgOf(quote) || {};
@@ -53,13 +56,21 @@ export function voucherHtml(quote, { org = null, type = 'trip', options = {} } =
   const kv2 = (k1, v1, k2, v2) => `<tr><td class="k">${k1}</td><td class="v">${v1}</td><td class="k">${k2}</td><td class="v">${v2}</td></tr>`;
   const bandRow = (label) => `<div class="secband">${esc(label)}</div>`;
 
+  // "Flight 6E-123 · 18 Dec 2026 · 14:30"
+  const legLine = (v) => (v ? [v.mode, v.reference, v.date && fmtLong(v.date), v.time].filter(Boolean).join(' · ') : '');
+  // Guest-facing trip voucher only: hotel / activity vouchers go to suppliers too.
+  const arrLine = type === 'trip' ? legLine(arrival) : '';
+  const depLine = type === 'trip' ? legLine(departure) : '';
+  const balance = type === 'trip' ? balanceOpt : null;
+
   const tripTable = `
     <table class="kvt">
       <tr><td colspan="4" class="thead">Trip Voucher</td></tr>
       ${kv2('Trip ID', esc(String(tripId)), 'Start Date', esc(fmtLong(start)))}
       ${kv2('Destination', `<b>${esc(dests)}</b>`, 'Trip Duration', `<b>${nights} Nights / ${nights + 1} Days</b>`)}
       ${kv2('Guest Name', `<b>${esc(guestName)}</b>`, 'Guest Ph.', esc(guestPh))}
-      ${kv('Pax', `<b>${esc(paxLabel)}</b>`)}
+      ${arrLine || depLine ? kv2('Arrival', esc(arrLine || '—'), 'Departure', esc(depLine || '—')) : ''}
+      ${balance ? kv2('Pax', `<b>${esc(paxLabel)}</b>`, 'Balance Due', `<b>${inr(balance.due)}</b>${balance.total ? ` <span class="dim">of ${inr(balance.total)}</span>` : ''}`) : kv('Pax', `<b>${esc(paxLabel)}</b>`)}
     </table>`;
 
   /* ---- day-wise itinerary ---- */
@@ -94,6 +105,9 @@ export function voucherHtml(quote, { org = null, type = 'trip', options = {} } =
     const amount = (a.items || []).reduce((s, it) => s + (it.amount || (it.qty || 0) * (it.rate || 0)), 0);
     for (const dayNo of days) push(dayNo, { l1: a.name, l2: a.ticketType, right: paxCells, amount });
   }
+  // Special services ("Shikara ride") sit on the day of their date.
+  const extraDay = (e) => (e.date && start ? Math.max(1, Math.round((new Date(e.date) - new Date(start)) / 86400000) + 1) : 1);
+  for (const e of (pkg.extras || []).filter((x) => x.label)) push(extraDay(e), { l1: e.label, l2: e.comments || 'Special service', right: '', amount: e.price || 0 });
   const transportRows = [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([dayNo, cells]) => {
     const date = start ? addDays(start, dayNo - 1) : null;
     return cells.map((c, i) => `<tr>
@@ -137,12 +151,25 @@ export function voucherHtml(quote, { org = null, type = 'trip', options = {} } =
   });
   // Chronological down the page — night 1, 2-3, 4, 5 — not grouped by hotel.
   stays.sort((a, b) => (a.run[0] || 0) - (b.run[0] || 0));
+  // Confirmation no. / address / phone for one stay: the stay row with the same hotel and
+  // check-in day first, then the only stay row of that hotel, then its master record.
+  const detailFor = (h, checkIn) => {
+    const id = String(h.hotel?._id || h.hotel || '');
+    const name = String(h.hotelName || '').trim().toLowerCase();
+    const cands = (hotelDetails || []).filter((d) => (id && d.hotelId === id) || (name && String(d.name || '').trim().toLowerCase() === name));
+    const rows = cands.filter((d) => d.checkIn);
+    const exact = checkIn ? rows.find((d) => Math.abs(new Date(d.checkIn) - checkIn) < 20 * 3600 * 1000) : null;
+    const one = exact || (rows.length === 1 ? rows[0] : null);
+    const pick = (k) => one?.[k] || cands.find((d) => d[k])?.[k] || '';
+    return { confirmationNumber: one?.confirmationNumber || '', address: pick('address'), phone: pick('phone') };
+  };
   const hotelRows = stays.map(({ h, run, reCheckIn, amount }) => {
     const checkIn = start && run.length ? addDays(start, run[0] - 1) : null;
     const checkOut = checkIn ? addDays(checkIn, run.length) : null;
+    const det = detailFor(h, checkIn);
     return `<tr>
       <td><b>${run.map(ordinal).join(', ') || '—'}</b> Night${run.length > 1 ? 's' : ''}${reCheckIn ? '<br/><span class="dim">Re Check-in</span>' : ''}${checkIn ? `<br/><span class="dim">In: ${fmtShort(checkIn)}<br/>Out: ${fmtShort(checkOut)}</span>` : ''}</td>
-      <td><b>${esc(h.hotelName || '')}</b><br/><span class="dim">${esc(h.city || '')}</span></td>
+      <td><b>${esc(h.hotelName || '')}</b>${det.address ? `<br/><span class="dim">${esc(det.address)}</span>` : (h.city ? `<br/><span class="dim">${esc(h.city)}</span>` : '')}${det.phone ? `<br/><span class="dim">Ph: ${esc(det.phone)}</span>` : ''}${det.confirmationNumber ? `<br/>Conf. No.: <b>${esc(det.confirmationNumber)}</b>` : ''}</td>
       <td>${h.rooms || 1} × ${esc(h.roomType || 'Room')}${h.aweb ? ` + ${h.aweb} AWEB` : ''}${h.cweb ? ` + ${h.cweb} CWEB` : ''}${h.cnb ? ` + ${h.cnb} CNB` : ''}</td>
       <td>${esc(h.mealPlan || '—')}</td>
       ${prices ? `<td class="amt">${amount ? inr(amount) : '—'}</td>` : ''}
@@ -167,6 +194,17 @@ export function voucherHtml(quote, { org = null, type = 'trip', options = {} } =
       <td>${esc(a.slot || '—')}</td>
       <td>${esc(paxCells || '—')}</td>
       ${prices ? `<td class="amt">${amount ? inr(amount) : '—'}</td>` : ''}
+    </tr>`;
+  }).join('') + (pkg.extras || []).filter((e) => e.label).map((e) => {
+    // Special services are booked like activities, so the activity voucher lists them too.
+    const dayNo = extraDay(e);
+    const date = e.date ? new Date(e.date) : (start ? addDays(start, dayNo - 1) : null);
+    return `<tr>
+      <td><b>${ordinal(dayNo)} Day</b><br/><span class="dim">${esc(fmtShort(date))}</span></td>
+      <td><b>${esc(e.label)}</b><br/><span class="dim">${esc(e.comments || 'Special service')}</span></td>
+      <td>—</td>
+      <td>—</td>
+      ${prices ? `<td class="amt">${e.price ? inr(e.price) : '—'}</td>` : ''}
     </tr>`;
   }).join('');
   const activitiesTable = activityRows ? `
@@ -226,12 +264,13 @@ export function voucherHtml(quote, { org = null, type = 'trip', options = {} } =
     </table>`;
 
   /* ---- per-stay confirmation details (single-hotel voucher only) ---- */
-  const confirmHtml = (confirmationNumber || voucherContact || voucherNotes || hotelAddress) ? `
+  const confirmHtml = (confirmationNumber || voucherContact || voucherNotes || hotelAddress || hotelPhone) ? `
     ${bandRow('Booking Confirmation Details')}
     <table class="kvt">
       ${confirmationNumber ? kv('Confirmation No.', `<b>${esc(confirmationNumber)}</b>`) : ''}
       ${voucherContact ? kv('Confirmed By', esc(voucherContact)) : ''}
       ${(hotelAddress || hotelCheckInTime || hotelCheckOutTime) ? kv2('Hotel Address', esc(hotelAddress || '—'), 'Check-In / Check-Out', `${esc(hotelCheckInTime || '—')} / ${esc(hotelCheckOutTime || '—')}`) : ''}
+      ${hotelPhone ? kv('Hotel Ph.', esc(hotelPhone)) : ''}
     </table>
     ${voucherNotes ? `<div class="li" style="margin-top:6px">${voucherNotes}</div>` : ''}` : '';
 

@@ -102,7 +102,7 @@ export function proformaHtml(inv, org = null) {
     <div class="metas">
       <div><div class="k">Issue Date</div><div class="v">${fmtDate(inv.createdAt)}</div></div>
       <div><div class="k">Due Date</div><div class="v">${fmtDate(inv.dueDate || inv.createdAt)}</div></div>
-      <div><div class="k">Trip ID</div><div class="v">${esc(q.queryNumber ?? '')}</div></div>
+      <div><div class="k">Trip ID</div><div class="v">${esc(String(q.referenceId || '').trim() || (q.queryNumber != null ? String(q.queryNumber).padStart(4, '0') : ''))}</div></div>
     </div>
   </div>
   <div class="parties">

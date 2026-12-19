@@ -274,19 +274,21 @@ function computePackage(pkg) {
 
 // Flatten the selected package into legacy costItems/days/pricing.
 // Day-wise text auto-written from a package's services:
-// dayNo -> { title, lines[] }. Used to build the itinerary, and to tell
+// dayNo -> { title, lines[], cabLines[] }. Used to build the itinerary, and to tell
 // auto-written lines apart from hand-typed ones in a customised itinerary.
+// A transport's line goes in cabLines, not lines: it is not written into the day's text (the
+// cab name used to repeat in every day's description); the PDF prints it on its own line.
 export function autoDayPlan(pkg) {
   const byDay = new Map();
-  const push = (dayNo, title, line) => {
-    if (!byDay.has(dayNo)) byDay.set(dayNo, { title: '', lines: [] });
+  const push = (dayNo, title, line, cab = false) => {
+    if (!byDay.has(dayNo)) byDay.set(dayNo, { title: '', lines: [], cabLines: [] });
     const d = byDay.get(dayNo);
     if (!d.title && title) d.title = title;
-    if (line) d.lines.push(line);
+    if (line) (cab ? d.cabLines : d.lines).push(line);
   };
   for (const t of pkg?.transports || []) {
     const days = (Array.isArray(t.days) && t.days.length ? t.days : [t.day || 1]);
-    for (const dayNo of days) push(dayNo, t.serviceLocation, [t.serviceType, t.startTime].filter(Boolean).join(' · ') || t.serviceLocation);
+    for (const dayNo of days) push(dayNo, t.serviceLocation, [t.serviceType, t.startTime].filter(Boolean).join(' · ') || t.serviceLocation, true);
   }
   for (const a of pkg?.activities || []) {
     const days = (Array.isArray(a.days) && a.days.length ? a.days : [1]);
@@ -311,7 +313,8 @@ export function pruneStaleAutoLines(days, prevPkg, nextPkg) {
   for (const d of days || []) {
     const was = prev.get(d.dayNumber);
     if (!was) continue;
-    const stale = new Set(was.lines.map(lineKey));
+    // Cab lines older quotes had written into the day text go too.
+    const stale = new Set([...was.lines, ...was.cabLines, ...(next.get(d.dayNumber)?.cabLines || [])].map(lineKey));
     for (const l of next.get(d.dayNumber)?.lines || []) stale.delete(lineKey(l));
     if (!stale.size) continue;
     const kept = String(d.description || '').split('\n').filter((l) => !stale.has(lineKey(l)));
@@ -368,11 +371,33 @@ function flattenSelected(doc) {
       const routesByDay = new Map();
       for (const t of pkg.transports || []) for (const n of (t.days?.length ? t.days : [t.day || 1])) routesByDay.set(n, [...(routesByDay.get(n) || []), t.serviceLocation]);
       for (const a of pkg.activities || []) for (const n of (a.days?.length ? a.days : [1])) routesByDay.set(n, [...(routesByDay.get(n) || []), a.name]);
+      // A day with no route picked goes by the hotels: the night's city, or "Pahalgam to
+      // Srinagar" when the guest moves on that day.
+      const cityOn = (n) => (pkg.hotels || []).find((h) => !h.isAlternative && (h.nights || []).includes(n))?.city || '';
+      const hotelHint = (n) => {
+        const now = cityOn(n) || (n === totalDays ? cityOn(n - 1) : '');
+        const before = n > 1 ? cityOn(n - 1) : '';
+        if (!now) return [];
+        return before && before.toLowerCase() !== now.toLowerCase() ? [`${before} to ${now}`] : [now];
+      };
       const used = new Set();
       const matched = new Map();
       for (let n = 1; n <= totalDays; n++) {
-        const m = bestSavedDay((routesByDay.get(n) || []).filter(Boolean), library, used, { first: n === 1, last: n === totalDays });
+        const routes = (routesByDay.get(n) || []).filter(Boolean);
+        const m = bestSavedDay(routes.length ? routes : hotelHint(n), library, used, { first: n === 1, last: n === totalDays });
         if (m) { matched.set(n, m); used.add(m.key); }
+      }
+      // The last day is the trip's departure day when the destination has one, also when the
+      // trip is shorter than the saved plan (a 5-day trip must not end on day 5 of a 6-day plan).
+      // A saved day matched from a route picked for that day alone stays (a cab booked for the
+      // whole trip says nothing about the last day).
+      const isDeparture = (t) => !fitsDay(t?.title, { first: true });
+      const onlyLast = (x, dflt) => { const ds = x.days?.length ? x.days : [dflt]; return ds.length === 1 && ds[0] === totalDays; };
+      const lastRouted = matched.has(totalDays)
+        && [...(pkg.transports || []).filter((t) => t.serviceLocation && onlyLast(t, t.day || 1)), ...(pkg.activities || []).filter((a) => a.name && onlyLast(a, 1))].length > 0;
+      if (totalDays > 1 && !lastRouted && !isDeparture(matched.get(totalDays))) {
+        const dep = [...plan].reverse().find((t) => (t.title || t.description) && isDeparture(t) && !used.has(t.key));
+        if (dep) { used.delete(matched.get(totalDays)?.key); matched.set(totalDays, dep); used.add(dep.key); }
       }
       doc.days = Array.from({ length: totalDays }, (_, i) => {
         const dayNo = i + 1;

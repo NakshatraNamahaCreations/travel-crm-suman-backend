@@ -2,6 +2,7 @@ import { Booking } from '../models/Booking.js';
 import { ServiceBooking } from '../models/ServiceBooking.js';
 import { Query } from '../models/Query.js';
 import { Hotel } from '../models/Hotel.js';
+import { missingServiceLines } from './serviceBooking.controller.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, paginate } from '../utils/apiResponse.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
@@ -54,17 +55,19 @@ function hotelStays(b) {
 function cabSchedules(b) {
   const pkg = selectedPackage(b);
   if (!pkg || !b.startDate) return [];
-  return (pkg.transports || []).map((t) => {
-    // days[] is the real schedule; t.day is a legacy single-day field.
-    const day = (Array.isArray(t.days) && t.days[0]) || t.day || 1;
-    return {
-    day,
-    date: addDays(b.startDate, day - 1),
-    serviceLocation: t.serviceLocation || '',
-    serviceType: t.serviceType || '',
-    startTime: t.startTime || '',
-    items: (t.items || []).map((it) => ({ type: it.type, qty: it.qty || 1 })),
-    };
+  // days[] is the real schedule; t.day is a legacy single-day field. A cab
+  // kept for 5 days is on duty every one of them, so it lists on each date.
+  return (pkg.transports || []).flatMap((t) => {
+    const days = Array.isArray(t.days) && t.days.length ? [...new Set(t.days)].sort((x, y) => x - y) : [t.day || 1];
+    return days.map((day) => ({
+      day,
+      date: addDays(b.startDate, day - 1),
+      serviceLocation: t.serviceLocation || '',
+      serviceType: t.serviceType || '',
+      startTime: t.startTime || '',
+      items: (pkg.sameCabType && pkg.sharedCabItems?.some((it) => it.type) ? pkg.sharedCabItems : t.items || [])
+        .map((it) => ({ type: it.type, qty: it.qty || 1 })),
+    }));
   });
 }
 
@@ -302,23 +305,32 @@ export const quoteBookingsDiff = asyncHandler(async (req, res) => {
   // Operations readiness: every operational ServiceBooking line for the trip
   // is booked (and at least one exists).
   const queryIds = rows.map((b) => b.query?._id || b.query).filter(Boolean);
-  const opRows = queryIds.length
-    ? await ServiceBooking.find({ query: { $in: queryIds }, kind: 'operational' }).select('query status')
+  // All lines (every kind) are loaded so a quote service with no booking line
+  // (e.g. a special service lost on convert) shows as a diff, not "In sync".
+  const svcRows = queryIds.length
+    ? await ServiceBooking.find({ query: { $in: queryIds } }).select('query kind status name day nights checkIn')
     : [];
   const opByQuery = {};
-  for (const s of opRows) {
+  const svcByQuery = {};
+  for (const s of svcRows) {
     const qid = String(s.query);
-    (opByQuery[qid] = opByQuery[qid] || []).push(s.status);
+    (svcByQuery[qid] = svcByQuery[qid] || []).push(s);
+    if (s.kind === 'operational') (opByQuery[qid] = opByQuery[qid] || []).push(s.status);
   }
 
   const items = rows.map((b) => {
     const quoteTotal = b.quote?.pricing?.total || 0;
-    const hasDiff = Math.round(quoteTotal) !== Math.round(b.totalAmount || 0);
-    const opStatuses = opByQuery[String(b.query?._id || b.query)] || [];
+    const qid = String(b.query?._id || b.query);
+    const lines = svcByQuery[qid] || [];
+    // Trips whose lines were never generated have nothing to compare yet.
+    const missingLines = lines.length ? missingServiceLines(selectedPackage(b), b.startDate, lines) : [];
+    const hasDiff = Math.round(quoteTotal) !== Math.round(b.totalAmount || 0) || missingLines.length > 0;
+    const opStatuses = opByQuery[qid] || [];
     return {
       ...baseRow(b),
       quoteTotal,
       hasDiff,
+      missingLines,
       lastChange: b.updatedAt,
       operationsReady: opStatuses.length > 0 && opStatuses.every((s) => s === 'booked'),
       operationsCount: opStatuses.length,

@@ -6,6 +6,7 @@ import {
   accountOptions,
   createInstallment,
   logPayment,
+  paymentBalance,
   editPayment,
   undoPayment,
   receiptPdf,
@@ -23,6 +24,7 @@ router.get('/summary', installmentSummary);
 router.get('/accounts', accountOptions);
 router.post('/', createInstallment);
 router.post('/:id/log-payment', logPayment);
+router.get('/:id/balance', paymentBalance);
 router.patch('/:id/payment', authorize('admin'), editPayment);
 router.delete('/:id/payment', authorize('admin'), undoPayment);
 router.get('/:id/receipt', receiptPdf);

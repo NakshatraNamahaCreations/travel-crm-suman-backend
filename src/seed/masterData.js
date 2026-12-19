@@ -12,14 +12,10 @@ import { LeadSettings } from '../models/LeadSettings.js';
 import { AssignmentRule } from '../models/AssignmentRule.js';
 
 export const DEFAULT_OPTIONS = {
-  city: [
-    'Malé', 'Hulhumalé', 'Maafushi', 'Thulusdhoo',
-    'Dhigurah', 'Fulidhoo', 'Rasdhoo', 'Ukulhas',
-    'Ari Atoll', 'Baa Atoll', 'Vaavu Atoll',
-    'South Malé Atoll', 'North Malé Atoll',
-  ],
-  state: ['Kaafu Atoll', 'Alif Dhaal Atoll', 'Baa Atoll', 'Vaavu Atoll'],
-  country: ['Maldives', 'India'],
+  // No starter cities / states: every company adds its own (they used to be Maldives islands).
+  city: [],
+  state: [],
+  country: ['India'],
   mealPlan: ['Room only', 'BB', 'HB', 'FB', 'All Inclusive'],
   salutation: ['Mr.', 'Mrs.', 'Ms.'],
   currency: ['INR', 'USD', 'EUR', 'GBP', 'AED', 'THB'],
@@ -51,10 +47,8 @@ export const DEFAULT_OPTIONS = {
 // creates them, and a tenant finds master data appearing without having added it.
 const DEFAULT_QUERY_SOURCES = ['Website', 'B2B', 'WhatsApp', 'Referral', 'Walk-in', 'Instagram', 'Google Ads', 'Meta Ads'];
 const DEFAULT_TAGS = ['honeymoon', 'family', 'group', 'luxury', 'budget'];
-const DEFAULT_DESTINATIONS = [
-  { name: 'Maldives', country: 'Maldives', region: 'Indian Ocean' },
-  { name: 'Maldives — Ari Atoll', country: 'Maldives', region: 'Ari Atoll' },
-];
+// Destinations are each company's own; none are seeded (Maldives ones were shown to everyone).
+const DEFAULT_DESTINATIONS = [];
 
 export async function seedMasterData(orgId) {
   return runWithTenant(orgId, async () => {

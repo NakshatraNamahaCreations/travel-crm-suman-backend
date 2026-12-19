@@ -8,6 +8,17 @@ const phone = z.object({
   isPrimary: z.boolean().optional(),
 });
 
+// A blank date box clears the date instead of failing as an invalid date.
+const optDate = z.preprocess((v) => (v === '' ? null : v), z.coerce.date().nullable().optional());
+
+const travelLeg = z.object({
+  mode: z.string().trim().optional(),
+  reference: z.string().trim().optional(),
+  date: optDate,
+  time: z.string().trim().optional(),
+  notes: z.string().trim().optional(),
+});
+
 export const createQuerySchema = z.object({
   source: objectId.optional(),
   referenceId: z.string().optional(),
@@ -37,6 +48,9 @@ export const createQuerySchema = z.object({
     .optional(),
 
   comments: z.string().optional(),
+  // Arrival / departure flight or train details (Trip page boxes).
+  arrival: travelLeg.optional(),
+  departure: travelLeg.optional(),
   owner: objectId.optional(),
   status: z.string().optional(),
 });

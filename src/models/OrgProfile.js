@@ -109,6 +109,12 @@ const orgProfileSchema = new mongoose.Schema(
     brandPrefixCode: { type: String, trim: true },
     colorTheme: { type: String, trim: true, default: '#1e56d6' },
     autoLockDays: { type: Number, default: 0 }, // 0 = not active
+    // Default payment plan on the Convert page: advance % due on the day of booking, the
+    // balance this many days before travel (or on the day of booking if travel is sooner).
+    paymentTerms: {
+      advancePercent: { type: Number, min: 0, max: 100, default: 30 },
+      balanceDaysBefore: { type: Number, min: 0, max: 365, default: 15 },
+    },
 
     // Brand images stored as data URIs (small, downscaled client-side) so
     // they inline directly into generated PDFs with no static hosting.

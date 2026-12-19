@@ -9,6 +9,7 @@ const DEFAULT_ADVANCE_PERCENT = 50;
 import { quotationCoverIcon } from './quotationCoverIcons.js';
 import { sectionOn, dayIncluded, dayIncludedHtml, dayExtras, daySubtitleHtml, dayExtrasHtml } from './quotationOptions.js';
 import { resolveQuotationTheme, themeCss } from '../utils/quotationTheme.js';
+import { priceSplit } from './quoteContent.js';
 
 // Local files under server/src/assets embedded as data URIs (badges, logos...).
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets');
@@ -168,7 +169,14 @@ export function quotationHtml(q, org = null) {
   const servicePct = p.subtotal ? Math.round((p.markup / p.subtotal) * 100) : 0;
   const gstPct = pkg.taxPercent || (p.subtotal + p.markup ? Math.round((p.tax / (p.subtotal + p.markup)) * 100) : 0);
   const taxable = (p.subtotal || 0) + (p.markup || 0);
-  const perPerson = pax ? Math.round((p.total || 0) / pax) : 0;
+  // Per adult / per child, adding up exactly to the total (a child is not a full person).
+  const split = priceSplit(q);
+  const perRows = () => {
+    const kidsToo = (q.pax?.children || []).length && (q.pax?.adults || 0);
+    return `<tr><td class="k"><span class="fic">&#128100;</span>${kidsToo ? 'Cost Per Adult' : 'Total Cost Per Person'}</td><td class="v">${inr(split.perAdult)}</td></tr>`
+      + (split.perChild != null ? `<tr><td class="k"><span class="fic">&#128103;</span>Cost Per Child</td><td class="v">${inr(split.perChild)}</td></tr>` : '');
+  };
+  const splitNote = pax ? `<div style="font-size:11px;font-weight:400;opacity:.7">${esc(split.text)}${split.note ? ` &middot; ${esc(split.note)}` : ''}</div>` : '';
   const advance = Math.round(((p.total || 0) * DEFAULT_ADVANCE_PERCENT) / 100);
 
   const inclusions = q.inclusions || [];
@@ -1342,20 +1350,20 @@ export function quotationHtml(q, org = null) {
     <div class="sechead navy"><span class="shic">&#128181;</span><span class="shnum">3</span> ${pkg.name ? `${esc(pkg.name)} &mdash; ` : ''}Fare Summary</div>
     <table class="fare">
       <tr><td class="k"><span class="fic">&#129534;</span>Total Cost (without tax)</td><td class="v">${inr(taxable, 2)}</td></tr>
-      <tr><td class="k"><span class="fic">&#128100;</span>Total Cost Per Person</td><td class="v">${inr(perPerson)}</td></tr>
+      ${perRows()}
       <tr><td class="k"><span class="fic">&#127991;</span>Discount</td><td class="v">${p.discount ? `&minus; ${inr(p.discount, 2)}` : inr(0)}</td></tr>
       <tr><td class="k"><span class="fic">&#128176;</span>Tour Cost After Discount</td><td class="v">${inr(taxable - (p.discount || 0), 2)}</td></tr>
       <tr><td class="k"><span class="fic">&#128101;</span>No. of Travellers</td><td class="v">${pax}${paxChildren ? ` &nbsp;(${paxAdults} Adult + ${paxChildren} Child)` : ''}</td></tr>
       <tr><td class="k"><span class="fic">&#129518;</span>Tour Total Cost</td><td class="v">${inr(taxable - (p.discount || 0), 2)}</td></tr>
       <tr><td class="k"><span class="fic">&#128202;</span>GST (${gstPct}%)</td><td class="v">${inr(p.tax, 2)}</td></tr>
-      <tr class="final"><td class="k">Final Cost</td><td class="v">${inr(p.total, 2)}</td></tr>
+      <tr class="final"><td class="k">Final Cost</td><td class="v">${inr(p.total, 2)}${splitNote}</td></tr>
     </table>
   </div>` : `<div class="seccard">
     <div class="sechead navy"><span class="shic">&#128181;</span> ${pkg.name ? `${esc(pkg.name)} &mdash; ` : ''}Package Price</div>
     <table class="fare">
       <tr><td class="k"><span class="fic">&#128101;</span>No. of Travellers</td><td class="v">${pax}${paxChildren ? ` &nbsp;(${paxAdults} Adult + ${paxChildren} Child)` : ''}</td></tr>
-      <tr><td class="k"><span class="fic">&#128100;</span>Price Per Person</td><td class="v">${inr(perPerson)}</td></tr>
-      <tr class="final"><td class="k">Total Package Price${p.tax ? ' (incl. taxes)' : ''}</td><td class="v">${inr(p.total, 2)}</td></tr>
+      ${perRows()}
+      <tr class="final"><td class="k">Total Package Price${p.tax ? ' (incl. taxes)' : ''}</td><td class="v">${inr(p.total, 2)}${splitNote}</td></tr>
     </table>
   </div>`}
 

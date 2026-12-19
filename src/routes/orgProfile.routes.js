@@ -268,6 +268,12 @@ router.put('/', can('settings.edit'), asyncHandler(async (req, res) => {
   // demanding a GSTIN on every call would lock an agency that has not supplied one yet out of
   // every unrelated setting on the page.
   if ('policies' in patch) patch.policies = cleanPolicies(patch.policies);
+  // Default payment plan: whole numbers within range.
+  if ('paymentTerms' in patch) {
+    const t = patch.paymentTerms || {};
+    const num = (v, def, max) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : def; };
+    patch.paymentTerms = { advancePercent: num(t.advancePercent, 30, 100), balanceDaysBefore: num(t.balanceDaysBefore, 15, 365) };
+  }
   if ('gstin' in patch) {
     patch.gstin = cleanGstin(patch.gstin, { required: true, label: 'GSTIN' });
   }
