@@ -131,9 +131,44 @@ export async function listFormLeads(formId, token, since, max = 200) {
  * token generated there. The lead id is sent as a bare number, as Meta expects (it can be
  * longer than a JavaScript number holds, so the JSON is written by hand).
  */
-export async function sendLeadStage({ datasetId, token, leadId, stage, at = new Date() }) {
+/**
+ * The Meta lead id behind a lead, as digits. Meta's own lead exports (and the Google Sheets fed
+ * from them) write it as "l:1234567890123456"; the webhook gives the bare number.
+ */
+export function metaLeadIdOf(value) {
+  const id = String(value || '').trim().replace(/^l:/i, '');
+  return /^\d{10,25}$/.test(id) ? id : null;
+}
+
+/**
+ * Checks a Dataset ID and Conversions API token with Meta before they are saved, so a wrong
+ * paste is reported at Save instead of every later mark failing quietly. Only answers Meta
+ * gives for certain block the save: a token Meta rejects, or a dataset this token cannot see.
+ */
+export async function verifyCapi({ datasetId, token }) {
+  const url = new URL(`${GRAPH}/${encodeURIComponent(datasetId)}`);
+  url.searchParams.set('fields', 'id,name');
+  url.searchParams.set('access_token', token);
+  let body = {};
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    body = await res.json().catch(() => ({}));
+  } catch {
+    return { checked: false };
+  }
+  const e = body?.error;
+  if (!e) return { checked: true, name: body?.name || null };
+  if (e.code === 190) return { checked: true, problem: 'Meta did not accept this access token. Generate a new one in Events Manager › your dataset › Settings › Conversions API, and paste the whole token.' };
+  if (e.code === 100 && /does not exist|cannot be loaded|missing permissions/i.test(e.message || '')) {
+    return { checked: true, problem: 'Meta cannot find this Dataset ID for this token. Copy the Dataset ID shown at the top of the same dataset where you generated the token.' };
+  }
+  return { checked: false };
+}
+
+export async function sendLeadStage({ datasetId, token, leadId: rawLeadId, stage, at = new Date() }) {
   if (!/^\d{5,25}$/.test(String(datasetId || ''))) throw new Error('Meta: the Dataset ID is not set');
-  if (!/^\d{5,25}$/.test(String(leadId || ''))) throw new Error('Meta: this lead has no Meta lead id');
+  const leadId = metaLeadIdOf(rawLeadId);
+  if (!leadId) throw new Error('Meta: this lead has no Meta lead id');
   if (!token) throw new Error('Meta: the Conversions API token is not set');
   const body = `{"access_token":${JSON.stringify(token)},"data":[{"event_name":${JSON.stringify(stage)},`
     + `"event_time":${Math.floor(at.getTime() / 1000)},"action_source":"system_generated",`

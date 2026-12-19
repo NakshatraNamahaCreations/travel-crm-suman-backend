@@ -5,7 +5,8 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created, paginate } from '../utils/apiResponse.js';
 import { ApiError } from '../utils/ApiError.js';
 import { env } from '../config/env.js';
-import { loginDialogUrl, subscribePageToLeads } from '../utils/metaGraph.js';
+import { loginDialogUrl, subscribePageToLeads, verifyCapi } from '../utils/metaGraph.js';
+import { sendPendingMarks } from './leadQuality.controller.js';
 import {
   makeOAuthState, metaRedirectUri, panelOrigin, refreshMetaPages,
 } from '../utils/metaConnect.js';
@@ -224,7 +225,19 @@ export const updateIntegration = asyncHandler(async (req, res) => {
   const doc = await load(req.params.id);
   const b = req.body || {};
   applyCommon(doc, b);
+  const capiBefore = `${doc.meta?.datasetId || ''}|${doc.meta?.capiToken || ''}`;
   if (doc.type === 'meta') applyMeta(doc, b);
+  const capiChanged = doc.type === 'meta' && `${doc.meta?.datasetId || ''}|${doc.meta?.capiToken || ''}` !== capiBefore;
+  const capiOn = capiChanged && doc.meta?.datasetId && doc.meta?.capiToken;
+  if (doc.type === 'meta' && (b.meta?.datasetId || (b.meta?.capiToken || '').trim())) {
+    // Step 6 needs both: say which one is missing instead of saving half a setup that never sends.
+    if (!doc.meta?.datasetId) throw ApiError.badRequest('Paste the Dataset ID too — lead quality is sent only when both the Dataset ID and the access token are saved.');
+    if (!doc.meta?.capiToken) throw ApiError.badRequest('Paste the Conversions API access token too — lead quality is sent only when both the Dataset ID and the access token are saved.');
+  }
+  if (capiOn) {
+    const check = await verifyCapi({ datasetId: doc.meta.datasetId, token: doc.meta.capiToken });
+    if (check.problem) throw ApiError.badRequest(check.problem);
+  }
   if (doc.type === 'google_sheet' && typeof b.sheet?.url === 'string' && b.sheet.url.trim() !== doc.sheet?.url) {
     let link;
     try { ({ link } = await previewSheet(b.sheet.url)); } catch (e) { throw sheetError(e); }
@@ -234,7 +247,10 @@ export const updateIntegration = asyncHandler(async (req, res) => {
     doc.sheet.lastError = undefined;
   }
   await doc.save();
-  return ok(res, shape(doc, { withSecrets: true }));
+  // Just switched on: send the marks the team already made this week, which were held back.
+  let backfill;
+  if (capiOn) backfill = await runWithTenant(doc.organization, () => sendPendingMarks({ days: 7, limit: 150 })).catch((e) => ({ error: e.message }));
+  return ok(res, { ...shape(doc, { withSecrets: true }), ...(backfill ? { capiBackfill: backfill } : {}) });
 });
 
 // DELETE /api/integrations/:id
