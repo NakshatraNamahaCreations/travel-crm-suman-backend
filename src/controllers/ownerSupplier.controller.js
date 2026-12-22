@@ -127,3 +127,55 @@ export const unblockSupplier = asyncHandler(async (req, res) => {
   await changeStatus(req, s, s.approvedAt ? 'approved' : 'pending', 'Unblocked');
   return ok(res, { supplier: s });
 });
+
+// GET /api/owner/suppliers/listings?kind=hotel|vehicle&status=&search=&page=&limit=
+// Every hotel and vehicle that suppliers have added, across all suppliers, for the owner's
+// "Hotels & Transport" view and the Overview panel. `summary` counts ignore the filters.
+export const listListings = asyncHandler(async (req, res) => {
+  const kind = req.query.kind === 'vehicle' ? 'vehicle' : 'hotel';
+  const status = String(req.query.status || '');
+  const search = String(req.query.search || '').trim().slice(0, 100);
+  const Model = kind === 'vehicle' ? SupplierVehicle : SupplierHotel;
+
+  const filter = {};
+  if (['draft', 'active', 'inactive'].includes(status)) filter.status = status;
+  if (search) {
+    const rx = new RegExp(escapeRegex(search), 'i');
+    const suppliers = await Supplier.find({ $or: [{ businessName: rx }, { contactName: rx }] }).select('_id').limit(200).lean();
+    const ids = suppliers.map((s) => s._id);
+    filter.$or = kind === 'vehicle'
+      ? [{ model: rx }, { registrationNumber: rx }, { baseCity: rx }, { citiesCovered: rx }, { supplier: { $in: ids } }]
+      : [{ name: rx }, { city: rx }, { state: rx }, { supplier: { $in: ids } }];
+  }
+
+  const select = kind === 'vehicle'
+    ? 'supplier supplierApproved vehicleType model registrationNumber seats ac driverName driverPhone pricing routes baseCity citiesCovered photos status createdAt updatedAt'
+    : 'supplier supplierApproved name starRating address city state photos amenities checkInTime checkOutTime rooms status createdAt updatedAt';
+
+  const meta0 = paginate(req.query, 0);
+  const statusCounts = (M) => M.aggregate([{ $group: { _id: '$status', n: { $sum: 1 } } }]);
+  const [total, rows, hotelCounts, vehicleCounts, roomSum] = await Promise.all([
+    Model.countDocuments(filter),
+    Model.find(filter).select(select).populate('supplier', 'businessName contactName phone email status')
+      .sort({ updatedAt: -1 }).skip(meta0.skip).limit(meta0.limit).lean(),
+    statusCounts(SupplierHotel),
+    statusCounts(SupplierVehicle),
+    SupplierHotel.aggregate([{ $unwind: '$rooms' }, { $group: { _id: null, types: { $sum: 1 }, rooms: { $sum: '$rooms.totalRooms' } } }]),
+  ]);
+
+  const tally = (rowsIn) => {
+    const c = { total: 0, draft: 0, active: 0, inactive: 0 };
+    for (const r of rowsIn) { c[r._id] = r.n; c.total += r.n; }
+    return c;
+  };
+  const summary = {
+    hotels: tally(hotelCounts),
+    vehicles: tally(vehicleCounts),
+    roomTypes: roomSum[0]?.types || 0,
+    rooms: roomSum[0]?.rooms || 0,
+  };
+
+  const meta = paginate(req.query, total);
+  delete meta.skip;
+  return ok(res, { kind, listings: rows, summary }, meta);
+});
