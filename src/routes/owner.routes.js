@@ -18,6 +18,7 @@ import {
   removeOrgWhatsapp,
 } from '../controllers/owner.controller.js';
 import { platformOverview } from '../controllers/ownerOverview.controller.js';
+import ownerSupplierRoutes from './ownerSupplier.routes.js';
 
 // Platform-owner panel. NOT tenant-scoped — mounted before the tenantContext
 // middleware in routes/index.js and restricted to the 'owner' role.
@@ -41,6 +42,9 @@ router.get('/organizations/:id/whatsapp/qr', getOrgWhatsappQr);
 router.post('/organizations/:id/whatsapp/connect', connectOrgWhatsapp);
 router.post('/organizations/:id/whatsapp/disconnect', disconnectOrgWhatsapp);
 router.delete('/organizations/:id/whatsapp', removeOrgWhatsapp);
+
+// Supplier Marketplace: approve / reject / block hotel and transport suppliers.
+router.use('/suppliers', ownerSupplierRoutes);
 
 router.get('/plans', listPlans);
 router.post('/plans', createPlan);

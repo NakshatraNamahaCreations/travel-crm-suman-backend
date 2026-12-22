@@ -3,6 +3,7 @@ import authRoutes from './auth.routes.js';
 import ownerRoutes from './owner.routes.js';
 import { publicDocRoutes, shareLinkRoutes } from './publicShare.routes.js';
 import publicSiteRoutes from './public.routes.js';
+import { supplierAuthRoutes, supplierRoutes } from './supplier.routes.js';
 import { protect, requireModule } from '../middleware/auth.js';
 import { tenantContext } from '../tenant/middleware.js';
 import userRoutes from './user.routes.js';
@@ -79,6 +80,12 @@ router.use('/public', leadIngestRoutes);
 router.use('/public', integrationIngestRoutes);
 router.use('/public', publicDocRoutes);
 router.use('/share-links', shareLinkRoutes);
+
+// Supplier Marketplace (hotel owners, cab / transport operators). Platform-level, with its own
+// sign-in (middleware/supplierAuth.js) — suppliers have no organization and never pass the
+// tenant wall below; CRM tokens are refused by protectSupplier.
+router.use('/supplier-auth', supplierAuthRoutes);
+router.use('/supplier', supplierRoutes);
 
 // Everything below runs inside the caller's tenant context — tenantPlugin
 // scopes every DB query to req.user's organization (owners are rejected).

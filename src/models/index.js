@@ -46,3 +46,8 @@ export { AssignmentLog } from './AssignmentLog.js';
 export { TrackingLink } from './TrackingLink.js';
 export { AdSpend } from './AdSpend.js';
 export { PendingSignup } from './PendingSignup.js';
+// Supplier Marketplace (platform-level, not tenant-scoped)
+export { Supplier } from './Supplier.js';
+export { SupplierHotel } from './SupplierHotel.js';
+export { SupplierVehicle } from './SupplierVehicle.js';
+export { SupplierRoomAvailability } from './SupplierRoomAvailability.js';
