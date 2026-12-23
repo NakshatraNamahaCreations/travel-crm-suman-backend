@@ -150,7 +150,7 @@ export const listListings = asyncHandler(async (req, res) => {
 
   const select = kind === 'vehicle'
     ? 'supplier supplierApproved vehicleType model registrationNumber seats ac driverName driverPhone pricing routes baseCity citiesCovered photos status createdAt updatedAt'
-    : 'supplier supplierApproved name starRating address city state photos amenities checkInTime checkOutTime rooms status createdAt updatedAt';
+    : 'supplier supplierApproved name starRating address city state photos amenities checkInTime checkOutTime childEbAge paymentPreference rooms status createdAt updatedAt';
 
   const meta0 = paginate(req.query, 0);
   const statusCounts = (M) => M.aggregate([{ $group: { _id: '$status', n: { $sum: 1 } } }]);

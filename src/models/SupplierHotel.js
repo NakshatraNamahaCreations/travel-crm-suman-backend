@@ -61,6 +61,9 @@ const supplierHotelSchema = new mongoose.Schema(
     amenities: [{ type: String, trim: true }],
     checkInTime: { type: String, trim: true },
     checkOutTime: { type: String, trim: true },
+    // Same as the CRM's own hotels: the child age band that takes an extra bed, and how the hotel wants paying.
+    childEbAge: { from: { type: Number, min: 0, max: 17, default: 6 }, to: { type: Number, min: 0, max: 17, default: 12 } },
+    paymentPreference: { type: String, trim: true },
     cancellation: { type: cancellationSchema, default: () => ({}) },
     terms: { type: String, trim: true },
 

@@ -6,6 +6,7 @@ import publicSiteRoutes from './public.routes.js';
 import { supplierAuthRoutes, supplierRoutes } from './supplier.routes.js';
 import { protect, requireModule } from '../middleware/auth.js';
 import { tenantContext } from '../tenant/middleware.js';
+import marketplaceRoutes from './marketplace.routes.js';
 import userRoutes from './user.routes.js';
 import { teamRoutes } from './team.routes.js';
 import {
@@ -133,6 +134,8 @@ router.use('/hotel-notes', requireModule('hotels'), hotelNoteRoutes);
 router.use('/hotel-prices', requireModule('hotels'), hotelPriceRoutes);
 router.use('/transport-services', requireModule('transport'), transportRoutes);
 router.use('/transport-prices', requireModule('transport'), transportPriceRoutes);
+// Supplier Marketplace, read-only: live hotels and vehicles from approved suppliers.
+router.use('/marketplace', marketplaceRoutes);
 router.use('/travel-activities', requireModule('activities'), activityRoutes);
 router.use('/travel-activity-prices', requireModule('activities'), activityPriceRoutes);
 router.use('/services/import', importRoutes);

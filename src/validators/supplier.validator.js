@@ -157,6 +157,9 @@ export const hotelSchema = z.object({
   amenities: z.array(text(60)).max(60).optional(),
   checkInTime: optText(20),
   checkOutTime: optText(20),
+  childEbAge: z.object({ from: count(0, 17), to: count(0, 17) }).optional()
+    .refine((v) => !v || v.from == null || v.to == null || v.from <= v.to, { message: 'Child age "from" must be less than "to"' }),
+  paymentPreference: optText(200),
   cancellation,
   terms: optText(8000),
   status: z.enum(LISTING_STATUSES).optional(),
