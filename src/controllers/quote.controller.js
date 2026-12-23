@@ -25,6 +25,7 @@ import { quoteProfit } from '../utils/bookingSync.js';
 import { autoSendTemplate } from '../utils/autoWhatsapp.js';
 import { orgIdentity } from '../pdf/orgIdentity.js';
 import { logActivity } from './activity.controller.js';
+import { assertLeadQuality, requireComment, noteOnLead } from '../utils/leadRules.js';
 import { syncBookingFromQuote } from '../utils/bookingSync.js';
 import { resyncServiceBookings } from './serviceBooking.controller.js';
 import { docFileName } from '../utils/docFileName.js';
@@ -126,6 +127,8 @@ export const cloneQuote = asyncHandler(async (req, res) => {
   if (!source) throw ApiError.notFound('Source quote not found');
   const target = await Query.findById(req.body.query);
   if (!target) throw ApiError.badRequest('Target trip not found');
+  // A new quote moves a New Query / In Conversation lead to In Progress: lead quality first.
+  if (['new_query', 'in_conversation'].includes(target.status)) assertLeadQuality(target);
 
   const src = source.toObject();
   // Drop subdocument _ids so Mongoose assigns fresh ones on the copy.
@@ -174,6 +177,8 @@ export const getQuote = asyncHandler(async (req, res) => {
 export const createQuote = asyncHandler(async (req, res) => {
   const query = await Query.findById(req.body.query);
   if (!query) throw ApiError.badRequest('Parent query not found');
+  // A new quote moves a New Query / In Conversation lead to In Progress: lead quality first.
+  if (['new_query', 'in_conversation'].includes(query.status)) assertLeadQuality(query);
 
   const quote = await Quote.create({
     ...req.body,
@@ -305,6 +310,13 @@ export const updateQuoteStatus = asyncHandler(async (req, res) => {
   }
   const quote = await Quote.findById(req.params.id);
   if (!quote) throw ApiError.notFound('Quote not found');
+  // Accepting converts the trip: lead quality marked and a comment, like any stage move.
+  let acceptNote = '';
+  if (status === 'accepted' && quote.status !== 'accepted') {
+    const trip = await Query.findById(quote.query).select('status leadQuality');
+    if (trip) assertLeadQuality(trip);
+    acceptNote = requireComment(req.body.comment, 'accept this quote');
+  }
   quote.status = status;
   await quote.save();
 
@@ -313,6 +325,7 @@ export const updateQuoteStatus = asyncHandler(async (req, res) => {
   if (status === 'accepted') {
     await Quote.updateMany({ query: quote.query, _id: { $ne: quote._id }, status: 'accepted' }, { status: 'sent' });
     await Query.findByIdAndUpdate(quote.query, { status: 'converted' });
+    if (acceptNote) await noteOnLead(quote.query, req.user._id, `Quote #${quote.quoteNumber} accepted: ${acceptNote}`);
   }
   await syncQuery(quote.query);
   warmQuotePdfCache(quote._id, req.organizationId);

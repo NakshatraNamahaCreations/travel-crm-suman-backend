@@ -7,6 +7,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created, paginate } from '../utils/apiResponse.js';
 import { generateForBooking, healCounterFromDup } from './installment.controller.js';
 import { logActivity } from './activity.controller.js';
+import { assertLeadQuality, requireComment, noteOnLead } from '../utils/leadRules.js';
 import { autoGenerateServiceBookings } from './serviceBooking.controller.js';
 import { createNotification } from './notification.controller.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
@@ -72,6 +73,9 @@ export const createFromQuote = asyncHandler(async (req, res) => {
 
   const existing = await Booking.findOne({ quote: quote._id });
   if (existing) throw ApiError.conflict('A booking already exists for this quote');
+  // Creating the booking converts the trip: lead quality marked, and a comment saying why.
+  assertLeadQuality(query);
+  const bookingNote = requireComment(req.body?.comment, 'create this booking');
 
   const booking = await Booking.create({
     query: query._id,
@@ -100,6 +104,7 @@ export const createFromQuote = asyncHandler(async (req, res) => {
   // trip showed in the sales report with revenue and no profit.
   await Query.findByIdAndUpdate(query._id, { status: 'converted', bookedAmount: booking.totalAmount, profit: quoteProfit(quote), ...tripBasicsFrom(quote) });
   await logActivity(query._id, req.user?._id, `converted to booking from quote #${quote.quoteNumber}`, 'booking');
+  await noteOnLead(query._id, req.user._id, `Converted to booking from quote #${quote.quoteNumber}: ${bookingNote}`);
 
   // Tell the guest their package is confirmed, naming the hotels and transfers they just
   // bought. This is the moment a booking exists — the quote's own status change is a

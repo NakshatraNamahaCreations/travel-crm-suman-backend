@@ -17,6 +17,7 @@ import { autoSendTemplate } from '../utils/autoWhatsapp.js';
 import { assignLead, recordManualOwner } from './leadAssignment.controller.js';
 import { env } from '../config/env.js';
 import { ownScope, applyScope, canChangeLead } from '../utils/ownScope.js';
+import { assertLeadQuality, requireComment, noteOnLead } from '../utils/leadRules.js';
 
 const LABEL = Object.fromEntries(QUERY_STATUSES.map((s) => [s.value, s.label]));
 
@@ -408,6 +409,8 @@ export const updateQuery = asyncHandler(async (req, res) => {
   const current = await Query.findById(req.params.id).select('status startDate nights pax owner');
   if (!current) throw ApiError.notFound('Query not found');
   const ownerChanged = req.body.owner && String(req.body.owner) !== String(current.owner);
+  // Stage changes go through PATCH /:id/status (lead quality + comment rules), never this edit.
+  if (req.body.status !== undefined) delete req.body.status;
   if (CONVERTED_STATUSES.includes(current.status)) {
     const wantsStart = req.body.startDate !== undefined && !sameDay(req.body.startDate, current.startDate);
     const wantsNights = req.body.nights !== undefined && Number(req.body.nights) !== current.nights;
@@ -485,8 +488,12 @@ export const updateStatus = asyncHandler(async (req, res) => {
       throw ApiError.badRequest('Choose why: Not Answered or Not Interested.');
     }
   }
-  if ((toDead || fromDead || toConv || fromConv) && note.length < 3) {
-    throw ApiError.badRequest('A comment is required to move this lead.');
+  // Every real stage move: lead quality marked first, and a written comment (sales agents
+  // must not be able to deny later that they spoke to the guest).
+  const moving = current.status !== status;
+  if (moving) {
+    assertLeadQuality(current);
+    requireComment(note);
   }
 
   const update = { status };
@@ -500,14 +507,18 @@ export const updateStatus = asyncHandler(async (req, res) => {
   if (current.status !== status) {
     await logActivity(item._id, req.user._id, `updated stage from ${LABEL[current.status] || current.status} to ${LABEL[status] || status}`, 'stage');
   }
-  if (toDead || fromDead) {
-    const head = toDead
-      ? `Moved to Dead Leads (${DEAD_REASONS.find((r) => r.value === deadReason)?.label})`
-      : `Moved back from Dead Leads to ${LABEL[status] || status}`;
-    await Comment.create({ query: item._id, body: `${head}: ${note}`, createdBy: req.user._id });
-  } else if (toConv || fromConv) {
-    const head = toConv ? 'Moved to In Conversation' : `Moved from In Conversation to ${LABEL[status] || status}`;
-    await Comment.create({ query: item._id, body: `${head}: ${note}`, createdBy: req.user._id });
+  if (moving) {
+    const from = LABEL[current.status] || current.status;
+    const to = LABEL[status] || status;
+    const why = lostReason ? ` (${String(lostReason).trim()})` : '';
+    let head = `Moved from ${from} to ${to}`;
+    if (toDead) head = `Moved to Dead Leads (${DEAD_REASONS.find((r) => r.value === deadReason)?.label})`;
+    else if (fromDead) head = `Moved back from Dead Leads to ${to}`;
+    else if (toConv) head = 'Moved to In Conversation';
+    else if (fromConv) head = `Moved from In Conversation to ${to}`;
+    else if (status === 'dropped') head = `Dropped${why}`;
+    else if (status === 'canceled') head = `Cancelled${why}`;
+    await noteOnLead(item._id, req.user._id, `${head}: ${note}`);
   }
   return ok(res, item);
 });
