@@ -444,7 +444,7 @@ export const updateQuery = asyncHandler(async (req, res) => {
 
 // PATCH /api/queries/:id/status
 // Lifecycle rules: a query is dropped only *before* conversion; cancelled only *after*.
-const BEFORE_CONVERT = ['new_query', 'in_progress'];
+const BEFORE_CONVERT = ['new_query', 'in_progress', 'in_conversation'];
 const AFTER_CONVERT = ['converted', 'on_trip'];
 
 export const updateStatus = asyncHandler(async (req, res) => {
@@ -469,15 +469,23 @@ export const updateStatus = asyncHandler(async (req, res) => {
   // given up on (or brought back) and by whom.
   const toDead = status === 'dead' && current.status !== 'dead';
   const fromDead = current.status === 'dead' && status !== 'dead';
+  // In Conversation: the guest went quiet after the first talks and the team keeps trying.
+  // Entered from New Query or In Progress only, and in and out with a comment, like Dead Leads.
+  const toConv = status === 'in_conversation' && current.status !== 'in_conversation';
+  // Back to the working list. Dead (own comment) and Dropped (own reason) are not counted here.
+  const fromConv = current.status === 'in_conversation' && ['new_query', 'in_progress'].includes(status);
+  if (toConv && !['new_query', 'in_progress'].includes(current.status)) {
+    throw ApiError.badRequest('Only a New Query or In Progress lead can be moved to In Conversation.');
+  }
   if (toDead) {
     if (!BEFORE_CONVERT.includes(current.status)) {
-      throw ApiError.badRequest('Only a New Query or In Progress lead can be moved to Dead Leads.');
+      throw ApiError.badRequest('Only a New Query, In Progress or In Conversation lead can be moved to Dead Leads.');
     }
     if (!DEAD_REASON_VALUES.includes(deadReason)) {
       throw ApiError.badRequest('Choose why: Not Answered or Not Interested.');
     }
   }
-  if ((toDead || fromDead) && note.length < 3) {
+  if ((toDead || fromDead || toConv || fromConv) && note.length < 3) {
     throw ApiError.badRequest('A comment is required to move this lead.');
   }
 
@@ -496,6 +504,9 @@ export const updateStatus = asyncHandler(async (req, res) => {
     const head = toDead
       ? `Moved to Dead Leads (${DEAD_REASONS.find((r) => r.value === deadReason)?.label})`
       : `Moved back from Dead Leads to ${LABEL[status] || status}`;
+    await Comment.create({ query: item._id, body: `${head}: ${note}`, createdBy: req.user._id });
+  } else if (toConv || fromConv) {
+    const head = toConv ? 'Moved to In Conversation' : `Moved from In Conversation to ${LABEL[status] || status}`;
     await Comment.create({ query: item._id, body: `${head}: ${note}`, createdBy: req.user._id });
   }
   return ok(res, item);

@@ -149,9 +149,9 @@ export const cloneQuote = asyncHandler(async (req, res) => {
   });
   await syncQuery(target._id);
   await logActivity(target._id, req.user._id, `created quote from suggestion #${src.quoteNumber}`, 'quote');
-  if (target.status === 'new_query') {
+  if (['new_query', 'in_conversation'].includes(target.status)) {
     await Query.findByIdAndUpdate(target._id, { status: 'in_progress' });
-    await logActivity(target._id, req.user._id, 'updated stage from New Query to In Progress', 'stage');
+    await logActivity(target._id, req.user._id, `updated stage from ${target.status === 'new_query' ? 'New Query' : 'In Conversation'} to In Progress`, 'stage');
   }
   return created(res, quote);
 });
@@ -187,9 +187,9 @@ export const createQuote = asyncHandler(async (req, res) => {
   await syncQuery(query._id);
   await logActivity(query._id, req.user._id, `gave quote with ${quote.currency} ${(quote.pricing?.total || 0).toLocaleString('en-IN')}`, 'quote');
   // Building the first quotation moves a brand-new lead into the In Progress stage.
-  if (query.status === 'new_query') {
+  if (['new_query', 'in_conversation'].includes(query.status)) {
     await Query.findByIdAndUpdate(query._id, { status: 'in_progress' });
-    await logActivity(query._id, req.user._id, 'updated stage from New Query to In Progress', 'stage');
+    await logActivity(query._id, req.user._id, `updated stage from ${query.status === 'new_query' ? 'New Query' : 'In Conversation'} to In Progress`, 'stage');
   }
   warmQuotePdfCache(quote._id, req.organizationId);
 

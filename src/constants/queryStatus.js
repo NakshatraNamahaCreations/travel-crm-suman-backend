@@ -3,6 +3,9 @@ export const QUERY_STATUSES = [
   { value: 'new_query', label: 'New Query' },
   { value: 'in_progress', label: 'In Progress' },
   { value: 'converted', label: 'Converted' },
+  // The team talked to the guest but they stopped replying. The lead is still being worked
+  // (calls, WhatsApp) before anyone gives up on it as a Dead Lead. In and out with a comment.
+  { value: 'in_conversation', label: 'In Conversation' },
   { value: 'on_trip', label: 'On Trip' },
   { value: 'past', label: 'Past Trips' },
   { value: 'canceled', label: 'Canceled' },
