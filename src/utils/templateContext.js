@@ -153,6 +153,11 @@ const RESOLVERS = {
     return phone ? `Please call us on ${phone} for payment details.` : '';
   },
   review_link: ({ links, org }) => links?.review_link || links?.review || org?.website || '',
+
+  // --- one day of the trip (the morning "today's plan" message) -----------------------
+  day_number: ({ day }) => (day?.dayNumber ? String(day.dayNumber) : ''),
+  day_title: ({ day }) => String(day?.title || '').trim() || (day?.dayNumber ? `Day ${day.dayNumber}` : ''),
+  day_plan: ({ day }) => String(day?.description || '').trim().slice(0, 900),
 };
 
 /** The sources this module can fill — anything outside it belongs to the agent-driven send. */
@@ -164,8 +169,8 @@ export const serverResolvableSources = () => Object.keys(RESOLVERS);
  * Returns the values alongside the names it could not resolve, so a caller can refuse to
  * send a half-filled first-contact message rather than deliver one with blanks in it.
  */
-export function buildBodyValues(template, { query, org, quote, booking, installment, invoice, links } = {}) {
-  const ctx = { query, org, quote, booking, installment, invoice, links };
+export function buildBodyValues(template, { query, org, quote, booking, installment, invoice, links, day } = {}) {
+  const ctx = { query, org, quote, booking, installment, invoice, links, day };
   const bodyValues = {};
   const unresolved = [];
   for (const variable of template?.variables || []) {

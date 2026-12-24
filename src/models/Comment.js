@@ -13,6 +13,11 @@ const commentSchema = new mongoose.Schema(
     isResolved: { type: Boolean, default: false },
     resolvedAt: { type: Date },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    // WhatsApp reminders to the assigned sales person (see utils/followUpReminders.js):
+    // once when the follow-up falls due, once more if it is still open two hours later.
+    remindedAt: { type: Date },
+    remindedAgainAt: { type: Date },
+    reminderResult: { type: String, trim: true },
   },
   { timestamps: true }
 );

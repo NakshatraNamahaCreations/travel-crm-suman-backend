@@ -5,7 +5,9 @@ import { decodePermissionKey } from '../config/permissions.js';
 
 // Tenant staff roles. The platform 'owner' role is deliberately NOT in this
 // list so tenant-facing role dropdowns/validators never offer it.
-export const ROLES = ['admin', 'manager', 'sales', 'operations', 'accounts', 'marketing'];
+// 'viewer': read-only login (e.g. a marketing person who only watches the numbers): sees the
+// whole team's data on every page outside Settings, and every change is refused (middleware/readOnly.js).
+export const ROLES = ['admin', 'manager', 'sales', 'operations', 'accounts', 'marketing', 'viewer'];
 export const PLATFORM_ROLES = ['owner'];
 
 const userSchema = new mongoose.Schema(

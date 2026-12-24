@@ -4,6 +4,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created, paginate } from '../utils/apiResponse.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
+import { isOpenLead, parseFollowUpDate, hasPendingFollowUp, createFollowUp } from '../utils/followUps.js';
 
 const POPULATE = [
   { path: 'assignedTo', select: 'name' },
@@ -77,11 +78,32 @@ export const createComment = asyncHandler(async (req, res) => {
 });
 
 // PATCH /api/comments/:id  — edit / toggle resolve
+// Closing the last follow-up of an open lead needs the next one: { nextFollowUp: { dueDate, body } }.
 export const updateComment = asyncHandler(async (req, res) => {
-  const patch = { ...req.body };
+  const { nextFollowUp, ...patch } = req.body;
+  const update = { $set: patch };
   if (patch.isResolved === true) patch.resolvedAt = new Date();
-  if (patch.isResolved === false) patch.resolvedAt = undefined;
-  const item = await Comment.findByIdAndUpdate(req.params.id, patch, { new: true }).populate(POPULATE);
+  if (patch.isResolved === false) { delete patch.resolvedAt; update.$unset = { resolvedAt: 1 }; }
+  // A new due date re-arms the WhatsApp reminders.
+  if (patch.dueDate !== undefined) update.$unset = { ...(update.$unset || {}), remindedAt: 1, remindedAgainAt: 1, reminderResult: 1 };
+
+  let next = null;
+  if (patch.isResolved === true) {
+    const existing = await Comment.findById(req.params.id).select('query isActionable isResolved assignedTo');
+    if (!existing) throw ApiError.notFound('Comment not found');
+    if (existing.isActionable && !existing.isResolved) {
+      const lead = await Query.findById(existing.query).select('status owner');
+      if (lead && isOpenLead(lead)) {
+        if (nextFollowUp?.dueDate) {
+          next = { queryId: lead._id, userId: req.user._id, assignTo: existing.assignedTo || lead.owner, dueDate: parseFollowUpDate(nextFollowUp.dueDate), body: nextFollowUp.body };
+        } else if (!(await hasPendingFollowUp(lead._id, existing._id))) {
+          throw ApiError.badRequest('This lead is still open: set the next follow-up date before closing this one.');
+        }
+      }
+    }
+  }
+  const item = await Comment.findByIdAndUpdate(req.params.id, update, { new: true }).populate(POPULATE);
+  if (item && next) await createFollowUp(next);
   if (!item) throw ApiError.notFound('Comment not found');
   return ok(res, item);
 });

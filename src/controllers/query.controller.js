@@ -17,7 +17,8 @@ import { autoSendTemplate } from '../utils/autoWhatsapp.js';
 import { assignLead, recordManualOwner } from './leadAssignment.controller.js';
 import { env } from '../config/env.js';
 import { ownScope, applyScope, canChangeLead } from '../utils/ownScope.js';
-import { assertLeadQuality, requireComment, noteOnLead } from '../utils/leadRules.js';
+import { assertLeadQuality, requireComment, noteOnLead, OPEN_LEAD_STATUSES } from '../utils/leadRules.js';
+import { PENDING_FOLLOW_UP, parseFollowUpDate, hasPendingFollowUp, createFollowUp } from '../utils/followUps.js';
 
 const LABEL = Object.fromEntries(QUERY_STATUSES.map((s) => [s.value, s.label]));
 
@@ -172,9 +173,18 @@ export const listQueries = asyncHandler(async (req, res) => {
       if (!quoteByQuery[k]) quoteByQuery[k] = { total: qt.pricing?.total || 0, createdAt: qt.createdAt, by: qt.createdBy?.name || '' };
     }
   }
+  const nextByQuery = {};
+  if (ids.length) {
+    const rows = await Comment.aggregate([
+      { $match: { query: { $in: ids }, ...PENDING_FOLLOW_UP } },
+      { $group: { _id: '$query', dueDate: { $min: '$dueDate' } } },
+    ]);
+    for (const r of rows) nextByQuery[String(r._id)] = r.dueDate;
+  }
   const out = items.map((i) => {
     const o = i.toObject({ virtuals: true });
     o.lastComment = lastByQuery[String(i._id)] || null;
+    o.nextFollowUp = nextByQuery[String(i._id)] || null;
     o.latestQuote = quoteByQuery[String(i._id)] || null;
     return o;
   });
@@ -495,6 +505,12 @@ export const updateStatus = asyncHandler(async (req, res) => {
     assertLeadQuality(current);
     requireComment(note);
   }
+  // A lead that stays open (New Query, In Conversation, In Progress) must keep a follow-up,
+  // so the next call is never forgotten. Asked for unless one is already waiting.
+  let followUpAt = null;
+  if (moving && OPEN_LEAD_STATUSES.includes(status)) {
+    if (req.body.followUpAt || !(await hasPendingFollowUp(current._id))) followUpAt = parseFollowUpDate(req.body.followUpAt);
+  }
 
   const update = { status };
   if (['canceled', 'dropped'].includes(status) && lostReason) update.lostReason = lostReason;
@@ -519,6 +535,9 @@ export const updateStatus = asyncHandler(async (req, res) => {
     else if (status === 'dropped') head = `Dropped${why}`;
     else if (status === 'canceled') head = `Cancelled${why}`;
     await noteOnLead(item._id, req.user._id, `${head}: ${note}`);
+  }
+  if (followUpAt) {
+    await createFollowUp({ queryId: item._id, userId: req.user._id, assignTo: current.owner, dueDate: followUpAt, body: `Follow-up: ${note}` });
   }
   return ok(res, item);
 });

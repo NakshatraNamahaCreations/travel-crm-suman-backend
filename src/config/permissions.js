@@ -133,6 +133,8 @@ const ROLE_ACTIONS = {
   ],
   // Marketing adds and edits leads, imports lead sheets, and manages lead sources, tracking,
   // integrations and message templates. Reassigning leads stays with managers unless ticked.
+  // Read only: the whole team's data, no actions (the server also refuses every change).
+  viewer: ['data.view_all'],
   marketing: [
     'data.view_all',
     'trips.create', 'trips.edit',
@@ -147,8 +149,10 @@ const ROLE_ACTIONS = {
     'accounting.create', 'accounting.edit', 'accounting.delete',
   ],
 };
+// A viewer opens every page outside Settings.
+const viewerPages = () => PAGES.filter((pg) => pg.section !== 'settings').map((pg) => pg.key);
 export const ROLE_DEFAULTS = Object.fromEntries(
-  Object.entries(ROLE_ACTIONS).map(([role, keys]) => [role, [...keys, ...pageViewsFor(role)]])
+  Object.entries(ROLE_ACTIONS).map(([role, keys]) => [role, [...keys, ...(role === 'viewer' ? viewerPages() : pageViewsFor(role))]])
 );
 
 /**
@@ -174,7 +178,7 @@ export function roleDefaults(role, custom = null) {
     // A list saved before page ticks existed has none: it keeps the pages the role saw then
     // (its built-in pages, plus any page one of its saved actions opened).
     // Marketing reads the whole team's leads: a role list saved before that key existed keeps it.
-    if (role === 'marketing' && !list.includes('data.view_all')) list.push('data.view_all');
+    if (['marketing', 'viewer'].includes(role) && !list.includes('data.view_all')) list.push('data.view_all');
     if (!list.some(isView)) {
       const pages = PAGES.filter((pg) => (pg.roles || []).includes(role) || (pg.via || []).some((k) => list.includes(k)));
       return [...list, ...pages.map((pg) => pg.key)];

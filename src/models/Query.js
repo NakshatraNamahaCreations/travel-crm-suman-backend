@@ -123,6 +123,18 @@ const querySchema = new mongoose.Schema(
       default: undefined,
     },
     reminderOn: { type: Date }, // contact reminder for postponed / rescheduled leads
+    // Automatic WhatsApp messages to the guest around the trip (utils/tripReminders.js),
+    // each sent once: travel documents 2 days before, pre-departure the day before, the
+    // day's plan every morning of the trip, and the review request after it.
+    tripMessages: {
+      type: new mongoose.Schema({
+        documentsAt: Date,
+        preDepartureAt: Date,
+        reviewAt: Date,
+        daysSent: [Number],
+      }, { _id: false }),
+      default: undefined,
+    },
 
     // Arrival / departure logistics (flight/train details for the trip).
     arrival: { mode: String, reference: String, date: Date, time: String, notes: String },

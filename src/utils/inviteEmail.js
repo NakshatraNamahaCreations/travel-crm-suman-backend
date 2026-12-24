@@ -18,6 +18,7 @@ const ROLE_LABELS = {
   operations: 'Operations',
   accounts: 'Accounts & Finance',
   marketing: 'Marketing',
+  viewer: 'Viewer (read only)',
 };
 export const roleLabel = (role) => ROLE_LABELS[role] || role || 'Staff';
 

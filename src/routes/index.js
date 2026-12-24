@@ -5,6 +5,7 @@ import { publicDocRoutes, shareLinkRoutes } from './publicShare.routes.js';
 import publicSiteRoutes from './public.routes.js';
 import { supplierAuthRoutes, supplierRoutes } from './supplier.routes.js';
 import { protect, requireModule } from '../middleware/auth.js';
+import { readOnlyGuard } from '../middleware/readOnly.js';
 import { tenantContext } from '../tenant/middleware.js';
 import marketplaceRoutes from './marketplace.routes.js';
 import userRoutes from './user.routes.js';
@@ -91,6 +92,8 @@ router.use('/supplier', supplierRoutes);
 // Everything below runs inside the caller's tenant context — tenantPlugin
 // scopes every DB query to req.user's organization (owners are rejected).
 router.use(protect, tenantContext);
+// Read-only (viewer) logins may look at everything below but change nothing.
+router.use(readOnlyGuard);
 
 router.use('/users', userRoutes);
 router.use('/teams', teamRoutes);

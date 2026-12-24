@@ -437,6 +437,29 @@ Please carry a valid photo ID for every traveller and keep your documents handy.
     ],
   },
   {
+    // Sent by itself every morning of the trip (utils/tripReminders.js): that day's plan from
+    // the trip's confirmed itinerary.
+    key: 'trip_day_plan',
+    label: "Today's Plan (each trip day)",
+    name: 'trip_day_plan',
+    stage: 'booking',
+    body: `🌄 *Good morning, {{customer_name}}!*
+
+*Day {{day_number}} of your {{destination}} trip: {{day_title}}*
+
+{{day_plan}}
+
+Have a wonderful day! For anything you need, call us on {{company_phone}}.`,
+    variables: [
+      v('customer_name', 'guest_name'),
+      v('day_number', 'day_number'),
+      v('destination', 'destination'),
+      v('day_title', 'day_title'),
+      { name: 'day_plan', source: 'day_plan', fallback: 'Your driver and our team will guide you through the day.' },
+      v('company_phone', 'company_phone'),
+    ],
+  },
+  {
     key: 'post_trip_review',
     label: 'Post-Trip / Review',
     name: 'post_trip_review',
